@@ -1,25 +1,77 @@
 # Datasets
 
-> Status: **design only** — implemented in Phase 3.
+> Status: **implemented (Phase 3)**.
 
-## Schemas (versioned; malformed records are rejected)
+## Schemas (`datasets/schema.py`, versioned, frozen, unknown fields rejected)
 
-| Schema | Fields |
-|--------|--------|
-| Task | `task_id`, `repository`, `base_commit`, `issue`, `language`, `framework`, `difficulty` |
-| Trajectory | `task`, `steps` (action, input, observation, timestamp), `tool_calls`, `observations`, `patch`, `execution_results`, `success`, `reward` |
-| PreferencePair | `prompt`, `chosen`, `rejected`, `reason` |
-| RewardRecord | `task_id`, `test_reward`, `correctness_reward`, `efficiency_reward`, `minimality_reward`, `regression_penalty`, `total_reward` |
+| Record | Key fields |
+|--------|-----------|
+| `Task` | `task_id`, `repository`, `repo_source`, `base_commit`, `issue`, `language`, `framework`, `difficulty`, `test_framework`, `test_command`, `fail_to_pass`, `pass_to_pass`, `split`, `hidden` (`test_patch`, `gold_patch` — evaluator only) |
+| `Trajectory` | public `task`, `steps` (stage, action, input, observation, model output, tokens, timing), `final_patch`, `execution` (tests/build/lint), `review_flags`, `termination_reason`, `usage`, `resolved`, `reward` |
+| `SFTExample` | `stage` (A–E), `messages` (must end with an assistant turn), provenance ids |
+| `PreferencePair` | `prompt`, `chosen`, `rejected`, `reason`, both trajectory ids, `reward_margin` |
+| `RewardRecord` | per-component rewards, `integrity_violations`, `rejected`, `total_reward`, weights fingerprint |
 
-## Layout
+A `Trajectory` holding a non-public task fails validation — hidden evaluation data cannot be
+written into training artefacts by mistake.
 
+## Pipeline
+
+```bash
+# 1. roll out the agent on TRAINING tasks (evaluation splits are refused)
+gemma-swe collect --config configs/collect_smoke.yaml
+# 2. build curriculum examples, filtered against every evaluation set
+gemma-swe dataset build \
+  --trajectories experiments/<collect-id>/trajectory.jsonl \
+  --eval-tasks benchmarks/unit/tasks.jsonl \
+  --output datasets/processed/trajectories --version 0.1.0
+# 3. verify integrity (training does this automatically)
+gemma-swe dataset verify datasets/processed/trajectories
 ```
-datasets/raw/          downloaded sources (git-ignored)
-datasets/processed/    validated, versioned splits (git-ignored; manifests committed)
-datasets/trajectories/ collected agent trajectories, successful AND failed
-```
 
-## Leakage guards
+## Curriculum (spec §12)
 
-Repository-level split; denylist of every repository in evaluation sets; hash check that no
-evaluation gold/test patch hunk appears in training data. See `docs/research_spec.md` §5.
+| Stage | Input | Target |
+|-------|-------|--------|
+| A — repository understanding | issue + candidate files seen while exploring | JSON list of files to change |
+| B — diagnosis | issue + code the agent read | plan (root cause, steps) |
+| C — patch generation | issue + code the agent read | `<patch>` unified diff |
+| D — tool use | conversation up to step *t* | the action at step *t* |
+| E — full trajectory | whole conversation | every assistant turn |
+
+The conversation is rebuilt with the canonical system prompt (all tools) so training and
+inference share one action protocol.
+
+## Quality filters (rejection sampling)
+
+Resolved by hidden tests · terminated `SUCCESS` · no rejecting integrity violation · no
+test-modification flag · deduplicated by (task, patch hash) · ≤ 4 examples per task per stage
+(except D) · length-capped. Excluded trajectories are listed with reasons in `excluded.json`.
+Failed trajectories are kept in `trajectory.jsonl` for preference data and error analysis.
+
+## Leakage guards (`datasets/leakage.py`)
+
+1. **Repository overlap** — any trajectory from a repository in an evaluation set is dropped.
+2. **Patch-hunk overlap** — whitespace-normalised 3-line windows of every evaluation gold and
+   test patch are hashed; any match in a trajectory's patches or model outputs drops it.
+3. **Issue near-duplicates** — 13-word shingles, Jaccard ≥ 0.5 against any evaluation issue.
+
+`dataset build` refuses to run without `--eval-tasks` (except `--allow-no-eval-tasks` for
+smoke tests). Splits are repository-level and hash-based (`datasets/splits.py`): adding data
+never moves a repository between splits.
+
+## Versioning
+
+`manifest.json` records name, semantic version, git commit, sources, filters, counts,
+the evaluation-denylist fingerprint and a SHA-256 for every file. `verify_manifest` fails on any
+changed, missing or unlisted file. Builds are deterministic (identical inputs ⇒ identical
+hashes).
+
+## Fixtures
+
+| Suite | Repository | Split | Purpose |
+|-------|-----------|-------|---------|
+| `benchmarks/unit` | `fixtures/minicalc` | validation | Level-1 evaluation |
+| `benchmarks/train` | `fixtures/strutils` | train | collection / SFT / preference / RL smoke tests |
+
+Both are generated by `python benchmarks/build_tasks.py` (CI checks they are up to date).
