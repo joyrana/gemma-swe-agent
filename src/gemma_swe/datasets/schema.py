@@ -230,3 +230,35 @@ class RewardRecord(_Record):
     rejected: bool = False
     total_reward: float
     weights_fingerprint: str
+
+
+class CurriculumStage(StrEnum):
+    """SFT curriculum (spec §12)."""
+
+    A = "A"  # repository understanding: issue + structure → relevant files
+    B = "B"  # issue diagnosis: issue + code → root cause / plan
+    C = "C"  # patch generation: issue + code → unified diff
+    D = "D"  # tool use: conversation so far → next action
+    E = "E"  # full successful trajectory (multi-turn)
+
+
+class SFTExample(_Record):
+    schema_version: Literal[1] = SCHEMA_VERSION
+    example_id: str
+    stage: CurriculumStage
+    task_id: str = Field(pattern=TASK_ID_PATTERN)
+    repository: str
+    trajectory_id: str
+    messages: list[dict[str, str]] = Field(min_length=2)
+    weight: float = Field(default=1.0, gt=0)
+
+    @model_validator(mode="after")
+    def _ends_with_assistant(self) -> Self:
+        roles = [m.get("role") for m in self.messages]
+        if roles[-1] != "assistant":
+            raise ValueError("an SFT example must end with an assistant turn")
+        if any(r not in ("system", "user", "assistant") for r in roles):
+            raise ValueError(f"invalid roles {roles}")
+        if any(not isinstance(m.get("content"), str) for m in self.messages):
+            raise ValueError("message content must be a string")
+        return self
