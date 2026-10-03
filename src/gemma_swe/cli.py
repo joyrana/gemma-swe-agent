@@ -143,11 +143,80 @@ def experiment_validate(path: Path) -> None:
 
 
 @app.command()
-@click.option("--task", type=click.Path(path_type=Path), required=True)
-@click.option("--config", "config_path", type=click.Path(path_type=Path), default=None)
-def run(task: Path, config_path: Path | None) -> None:
-    """Run the agent on a single task. (Phase 1)"""
-    _not_yet("run", 1)
+@click.option(
+    "--task", "task_path", type=_existing_file, required=True, help="task .json or tasks .jsonl"
+)
+@click.option("--task-id", default=None, help="pick one task from a .jsonl file")
+@click.option(
+    "--config", "config_path", type=_existing_file, default="configs/smoke.yaml", show_default=True
+)
+@_set_option
+@click.option(
+    "--source-base",
+    type=click.Path(path_type=Path),
+    default=None,
+    help="directory repo_source paths are relative to (default: the task file's dir)",
+)
+@click.option("--output-dir", type=click.Path(path_type=Path), default=None)
+def run(
+    task_path: Path,
+    task_id: str | None,
+    config_path: Path,
+    overrides: tuple[str, ...],
+    source_base: Path | None,
+    output_dir: Path | None,
+) -> None:
+    """Run the agent on a single task and record the trajectory."""
+    from gemma_swe.agent.runner import run_task
+    from gemma_swe.datasets.trajectories import TrajectoryStore
+    from gemma_swe.environment.task import TaskLoadError, load_tasks
+    from gemma_swe.models.inference import build_provider
+    from gemma_swe.models.interface import ModelError
+
+    cfg = _load(config_path, overrides)
+    try:
+        tasks = load_tasks(task_path)
+    except TaskLoadError as e:
+        _fail(str(e))
+    if task_id:
+        tasks = [t for t in tasks if t.task_id == task_id]
+        if not tasks:
+            _fail(f"task {task_id!r} not found in {task_path}")
+    elif len(tasks) != 1:
+        _fail(
+            f"{task_path} has {len(tasks)} tasks; pick one with --task-id "
+            "(use `gemma-swe evaluate` for many)"
+        )
+    task = tasks[0]
+    try:
+        provider = build_provider(cfg.model)
+    except ModelError as e:
+        _fail(str(e))
+    layout = initialize_experiment(cfg, output_dir)
+    run_ = run_task(
+        task,
+        cfg,
+        provider,
+        log_dir=layout.subdir("logs") / task.task_id,
+        source_base=source_base or task_path.parent,
+    )
+    traj = run_.result.trajectory
+    TrajectoryStore(layout.trajectories).append(traj)
+    (layout.subdir("patches") / f"{task.task_id}.diff").write_text(traj.final_patch)
+    u = traj.usage
+    click.echo(
+        f"{task.task_id}: {traj.termination_reason.value}  steps={u.steps} "
+        f"tool_calls={u.tool_calls} repairs={u.repair_iterations} "
+        f"invalid={u.invalid_actions} patch_bytes={len(traj.final_patch)}"
+    )
+    if traj.review_flags:
+        click.echo(
+            "review flags: " + "; ".join(f"{f.category}:{f.path}" for f in traj.review_flags)
+        )
+    click.echo(f"artifacts: {layout.root}")
+    click.echo(
+        "note: resolution is decided by `gemma-swe evaluate` (hidden tests), not by this run."
+    )
 
 
 @app.command()
