@@ -66,7 +66,7 @@ tasks), `holm_bonferroni`, unbiased `pass_at_k`, `mcnemar_power` / `mcnemar_mde`
 
 ```bash
 gemma-swe stats power --n 300 --discordance 0.2
-# n=300: minimum detectable difference = 6.5 percentage points (α=0.05, power=0.8, ...)
+# n=300: minimum detectable difference = 7.2 percentage points (α=0.05, power=0.8, ...)
 ```
 
 Every run's summary states the MDE for its task count; differences below it are reported as

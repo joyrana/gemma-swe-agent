@@ -239,11 +239,114 @@ def run(
 
 
 @app.command()
-@click.option("--dataset", required=True)
+@click.option("--config", "config_path", type=_existing_file, required=True)
+@click.option(
+    "--dataset",
+    type=click.Choice(["unit", "internal", "swebench"]),
+    default=None,
+    help="override evaluation.benchmark",
+)
 @click.option("--split", default="train", show_default=True)
-def collect(dataset: str, split: str) -> None:
-    """Collect agent trajectories. (Phase 3)"""
-    _not_yet("collect", 3)
+@_set_option
+@click.option("--output-dir", type=click.Path(path_type=Path), default=None)
+def collect(
+    config_path: Path,
+    dataset: str | None,
+    split: str,
+    overrides: tuple[str, ...],
+    output_dir: Path | None,
+) -> None:
+    """Collect scored agent trajectories on TRAINING tasks (input to `dataset build`)."""
+    import sys
+
+    from gemma_swe.evaluation.benchmark import BenchmarkError
+    from gemma_swe.experiments.runner import EvaluationRunner
+
+    if split != "train":
+        _fail(
+            "trajectories are collected on the train split only; collecting on evaluation "
+            "splits would leak evaluation tasks into training data (research spec §5)"
+        )
+    extra = (f"evaluation.benchmark={dataset}",) if dataset else ()
+    cfg = _load(config_path, (*extra, *overrides))
+    try:
+        out = EvaluationRunner(
+            cfg, output_dir=output_dir, command=sys.argv, split="train", progress=click.echo
+        ).run()
+    except (BenchmarkError, ValueError) as e:
+        _fail(str(e))
+    resolved = sum(1 for r in out.results if r.resolved)
+    click.echo(
+        f"collected {len(out.results)} trajectories ({resolved} resolved) → "
+        f"{out.layout.trajectories}"
+    )
+
+
+@app.group()
+def dataset() -> None:
+    """Build and verify versioned training datasets."""
+
+
+@dataset.command("build")
+@click.option("--trajectories", "traj_paths", type=_existing_file, multiple=True, required=True)
+@click.option(
+    "--eval-tasks",
+    "eval_paths",
+    type=_existing_file,
+    multiple=True,
+    help="tasks used for evaluation; their repos/patches/issues are excluded",
+)
+@click.option("--output", type=click.Path(path_type=Path), required=True)
+@click.option("--name", default="trajectories", show_default=True)
+@click.option("--version", "version_", default="0.1.0", show_default=True)
+@click.option("--stages", default="ABCDE", show_default=True)
+@click.option(
+    "--allow-no-eval-tasks", is_flag=True, help="build without leakage filtering (smoke tests only)"
+)
+def dataset_build(
+    traj_paths: tuple[Path, ...],
+    eval_paths: tuple[Path, ...],
+    output: Path,
+    name: str,
+    version_: str,
+    stages: str,
+    allow_no_eval_tasks: bool,
+) -> None:
+    """Turn collected trajectories into curriculum SFT examples with a hashed manifest."""
+    from gemma_swe.datasets.preprocessing import BuildOptions, build_dataset
+    from gemma_swe.datasets.schema import CurriculumStage
+    from gemma_swe.environment.task import load_tasks
+
+    if not eval_paths and not allow_no_eval_tasks:
+        _fail(
+            "pass --eval-tasks for every evaluation set so leakage can be filtered "
+            "(or --allow-no-eval-tasks for smoke tests)"
+        )
+    eval_tasks = [t for p in eval_paths for t in load_tasks(p)]
+    report = build_dataset(
+        list(traj_paths),
+        eval_tasks,
+        output,
+        name=name,
+        version=version_,
+        opts=BuildOptions(stages=tuple(CurriculumStage(s) for s in stages)),
+    )
+    for k, v in sorted(report.manifest.counts.items()):
+        click.echo(f"{k:<36}{v}")
+    click.echo(f"manifest: {output / 'manifest.json'}")
+
+
+@dataset.command("verify")
+@click.argument("path", type=click.Path(exists=True, path_type=Path))
+def dataset_verify(path: Path) -> None:
+    """Re-hash every file and compare with the manifest."""
+    from gemma_swe.datasets.versioning import ManifestError, verify_manifest
+
+    try:
+        m = verify_manifest(path)
+    except ManifestError as e:
+        _fail(str(e))
+    click.echo(f"OK  {m.name}@{m.version}  files={len(m.files)}")
 
 
 @app.command()

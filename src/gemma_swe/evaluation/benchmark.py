@@ -49,9 +49,10 @@ class Benchmark(ABC):
     @abstractmethod
     def all_tasks(self) -> list[Task]: ...
 
-    def tasks(self, config: Config) -> list[Task]:
+    def tasks(self, config: Config, split: str | None = None) -> list[Task]:
+        """Tasks of ``split`` (default: ``evaluation.split``). Collection passes "train"."""
         ev = config.evaluation
-        split = ev.split
+        split = split or ev.split
         pool = [t for t in self.all_tasks() if t.split is None or t.split.value == split]
         return select_tasks(
             pool,
