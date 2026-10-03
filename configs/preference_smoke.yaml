@@ -1,0 +1,27 @@
+# CPU smoke DPO on preference pairs built from collect_smoke rollouts.
+extends: preference.yaml
+
+experiment:
+  name: preference-smoke
+  tier: smoke
+
+model:
+  provider: gemma
+  name: trl-internal-testing/tiny-Qwen2ForCausalLM-2.5
+  adapter_path: checkpoints/sft-smoke/final
+  dtype: float32
+
+dataset:
+  root: datasets/processed/preferences-smoke
+
+training:
+  adapter_output: checkpoints/preference-smoke/final
+  lora:
+    target_modules: [q_proj, v_proj]
+  preference:
+    min_reward_margin: 0.1
+  optim:
+    max_steps: 2
+    max_seq_length: 2048
+    precision: fp32
+    gradient_checkpointing: false
