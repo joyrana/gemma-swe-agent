@@ -276,18 +276,38 @@ class PreferenceSection(_Frozen):
     # Kept as a string so new TRL trainers can be added without a schema change.
     algorithm: str = "dpo"
     beta: float = Field(default=0.1, gt=0)
+    loss_type: tuple[str, ...] = ("sigmoid",)  # TRL DPO loss(es), e.g. ("sigmoid",), ("ipo",)
+    # patch: (issue + code) → <patch>; trajectory: whole conversation as completion
+    pair_mode: Literal["patch", "trajectory"] = "patch"
+    min_reward_margin: float = Field(default=0.25, ge=0)
+    max_pairs_per_task: int = Field(default=4, ge=1)
 
 
 class RLSection(_Frozen):
     algorithm: str = "grpo"
-    group_size: int = Field(default=4, ge=2)
+    # single_step: prompt → patch, reward from sandboxed execution (TRL GRPOTrainer).
+    # multi_turn: full agent rollouts in the environment, group-relative advantages,
+    #             clipped policy-gradient update on the agent's turns (training/rl.py).
+    mode: Literal["single_step", "multi_turn"] = "single_step"
+    group_size: int = Field(default=4, ge=2, description="rollouts per task (GRPO group)")
     kl_coef: float = Field(default=0.04, ge=0)
+    clip_eps: float = Field(default=0.2, gt=0, lt=1)
+    loss_type: str = "dapo"  # TRL GRPO: grpo | dapo | dr_grpo | ...
+    num_iterations: int = Field(default=1, ge=1)
     max_episode_steps: int = Field(default=30, gt=0)
+    max_completion_length: int = Field(default=2048, gt=0)
+    rollout_temperature: float = Field(default=0.8, gt=0, le=2)
+    use_vllm: bool = False
 
 
 class TrainingSection(_Frozen):
     stage: TrainingStage = TrainingStage.NONE
     sft_curriculum: tuple[Literal["A", "B", "C", "D", "E"], ...] = ("A", "B", "C", "D", "E")
+    # sequential: one pass per curriculum stage in order (progressive); mixed: shuffled union
+    curriculum_mode: Literal["sequential", "mixed"] = "mixed"
+    # Where the final adapter is written; later stages and ablations reference this path.
+    adapter_output: str | None = None
+    verify_dataset: bool = True
     lora: LoraSection = LoraSection()
     optim: OptimSection = OptimSection()
     preference: PreferenceSection = PreferenceSection()
@@ -358,6 +378,15 @@ class Config(_Frozen):
             raise ValueError(f"training.stage={self.training.stage} requires dataset.splits.train")
         if self.training.stage is TrainingStage.RL and not self.agent.components.execution_feedback:
             raise ValueError("RL needs execution feedback to compute rewards")
+        if self.training.stage is TrainingStage.RL and self.training.rl.mode == "single_step":
+            o = self.training.optim
+            if (
+                o.per_device_batch_size * o.gradient_accumulation_steps
+            ) % self.training.rl.group_size:
+                raise ValueError(
+                    "single-step GRPO needs per_device_batch_size × "
+                    "gradient_accumulation_steps divisible by rl.group_size"
+                )
         return self
 
     def to_dict(self) -> dict[str, Any]:

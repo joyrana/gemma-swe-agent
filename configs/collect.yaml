@@ -1,0 +1,24 @@
+# Trajectory collection on TRAINING tasks with a real model (development tier).
+# Provide training tasks as Task JSONL (e.g. converted from SWE-Gym / SWE-smith); they must
+# come from repositories disjoint from every evaluation set (checked at `dataset build`).
+extends: development.yaml
+
+experiment:
+  name: collect
+  description: Rollouts on training tasks for SFT / preference data.
+
+model:
+  provider: openai_compatible        # serve Gemma 4 with vLLM for throughput
+  base_url: http://localhost:8000/v1
+  temperature: 0.7                   # diversity across samples (needed for preference pairs)
+
+dataset:
+  name: train-tasks
+  version: 0.1.0
+  subset_size: null
+
+evaluation:
+  benchmark: internal
+  tasks_path: datasets/raw/train_tasks.jsonl
+  num_samples: 4
+  max_workers: 4

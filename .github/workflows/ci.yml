@@ -58,6 +58,19 @@ jobs:
       - run: docker pull python:3.11-slim
       - run: pytest tests/unit/test_sandbox.py -v
 
+  train-smoke:
+    # Real SFT → DPO → GRPO (single- and multi-turn) on a tiny model, CPU only (~minutes).
+    # This is the only place the training code executes in CI; research runs are manual.
+    runs-on: ubuntu-latest
+    timeout-minutes: 45
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with: { python-version: "3.12" }
+      - run: pip install torch --index-url https://download.pytorch.org/whl/cpu
+      - run: pip install -e ".[dev,train]"
+      - run: pytest tests/integration/test_training_smoke.py -m train -v
+
   schema-and-cli:
     runs-on: ubuntu-latest
     steps:

@@ -36,6 +36,9 @@ experiments/**/trajectory.jsonl
 mlruns/
 wandb/
 
+# Adapters / checkpoints produced by training stages
+checkpoints/
+
 # Sandboxes / cloned task repos
 .sandboxes/
 .workspaces/
