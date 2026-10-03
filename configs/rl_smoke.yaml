@@ -1,0 +1,38 @@
+# CPU smoke RL on the training fixtures (benchmarks/train) with a tiny model.
+extends: rl.yaml
+
+experiment:
+  name: rl-smoke
+  tier: smoke
+
+model:
+  provider: gemma
+  name: trl-internal-testing/tiny-Qwen2ForCausalLM-2.5
+  adapter_path: null
+  dtype: float32
+  max_new_tokens: 64
+
+sandbox:
+  backend: local_unsafe
+  isolated_research_environment: true
+  command_timeout_s: 60
+
+evaluation:
+  benchmark: internal
+  tasks_path: benchmarks/train/tasks.jsonl
+
+training:
+  adapter_output: checkpoints/rl-smoke/final
+  lora:
+    target_modules: [q_proj, v_proj]
+  rl:
+    group_size: 2
+    max_completion_length: 64
+    max_episode_steps: 3
+  optim:
+    max_steps: 1
+    per_device_batch_size: 2
+    gradient_accumulation_steps: 1
+    max_seq_length: 2048
+    precision: fp32
+    gradient_checkpointing: false
