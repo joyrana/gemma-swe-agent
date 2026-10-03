@@ -9,15 +9,18 @@ experiment:
 dataset:
   name: trajectories
   version: 0.1.0
+  root: datasets/processed/trajectories   # built by `gemma-swe dataset build`
   splits:
-    train: processed/trajectories/train.jsonl
-    validation: processed/trajectories/validation.jsonl
+    train: train
+    validation: validation
     test: null           # SFT never reads the test split
   subset_size: null
 
 training:
   stage: sft
   sft_curriculum: [A, B, C, D, E]
+  curriculum_mode: mixed
+  adapter_output: checkpoints/sft/final
   lora:
     enabled: true
     r: 16

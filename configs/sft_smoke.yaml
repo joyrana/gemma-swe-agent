@@ -1,0 +1,36 @@
+# CPU smoke training: validates the SFT code path in minutes with a tiny model.
+# Numbers produced by this config are meaningless and the tier forbids reporting them.
+# Prepare data first:
+#   gemma-swe collect --config configs/collect_smoke.yaml --output-dir experiments
+#   gemma-swe dataset build --trajectories experiments/collect-smoke-*/trajectory.jsonl \
+#     --eval-tasks benchmarks/unit/tasks.jsonl --output datasets/processed/smoke
+extends: sft.yaml
+
+experiment:
+  name: sft-smoke
+  tier: smoke
+
+model:
+  provider: gemma
+  # Tiny random-weight model used by TRL's own test-suite; swap for google/gemma-4-E2B-it on GPU.
+  name: trl-internal-testing/tiny-Qwen2ForCausalLM-2.5
+  dtype: float32
+  load_in_4bit: false
+  max_context_tokens: 4096
+
+dataset:
+  root: datasets/processed/smoke
+
+training:
+  adapter_output: checkpoints/sft-smoke/final
+  lora:
+    target_modules: [q_proj, v_proj]
+  optim:
+    max_steps: 4
+    per_device_batch_size: 1
+    gradient_accumulation_steps: 1
+    max_seq_length: 2048
+    precision: fp32
+    gradient_checkpointing: false
+    save_steps: 1000
+    eval_steps: 1000
