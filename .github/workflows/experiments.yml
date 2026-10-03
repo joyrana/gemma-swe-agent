@@ -1,0 +1,55 @@
+# Expensive experiments: manual trigger only, never on push/PR.
+# Requires a self-hosted runner labelled `gpu` with Docker and CUDA.
+name: Experiments (manual)
+
+on:
+  workflow_dispatch:
+    inputs:
+      config:
+        description: Config file to run (e.g. configs/evaluation.yaml)
+        required: true
+      command:
+        description: gemma-swe subcommand
+        required: true
+        type: choice
+        options: [evaluate, train sft, train preference, train rl]
+      overrides:
+        description: Space-separated --set overrides (optional)
+        required: false
+        default: ""
+
+permissions:
+  contents: read
+
+jobs:
+  run:
+    runs-on: [self-hosted, gpu]
+    timeout-minutes: 1440
+    steps:
+      - uses: actions/checkout@v4
+      - run: pip install -e ".[dev,train,tracking,sandbox]"
+      # Inputs are passed through env (never interpolated into the script) to avoid injection.
+      - name: Validate config before spending compute
+        env: { CFG: "${{ inputs.config }}", OVR: "${{ inputs.overrides }}" }
+        run: |
+          set -f; args=(); for o in $OVR; do args+=(--set "$o"); done
+          gemma-swe config validate "$CFG" "${args[@]}"
+      - name: Run
+        env:
+          CFG: ${{ inputs.config }}
+          CMD: ${{ inputs.command }}
+          OVR: ${{ inputs.overrides }}
+          HF_TOKEN: ${{ secrets.HF_TOKEN }}
+        run: |
+          set -f; args=(); for o in $OVR; do args+=(--set "$o"); done
+          # Overrides are validated above; run commands accept --set from Phase 2 onward.
+          gemma-swe $CMD --config "$CFG"
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with:
+          name: experiment-${{ github.run_id }}
+          path: |
+            experiments/**/config.yaml
+            experiments/**/metadata.json
+            experiments/**/metrics.json
+            experiments/**/reports/**
