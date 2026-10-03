@@ -143,6 +143,11 @@ class SandboxSection(_Frozen):
     # May contain {instance_id}, e.g. SWE-bench per-instance images.
     image: str = "python:3.11-slim"
     workspace_root: str = ".workspaces"
+    # mount: bind-mount the workspace (default). patch: keep the image's own checkout (e.g.
+    # SWE-bench images with compiled extensions in /testbed) and sync the agent's diff into it
+    # before every command.
+    sync: Literal["mount", "patch"] = "mount"
+    container_workdir: str = "/workspace"
     keep_workspaces: bool = False
     cpus: float = Field(default=2.0, gt=0)
     memory_mb: int = Field(default=4096, ge=256)
@@ -292,10 +297,27 @@ class TrainingSection(_Frozen):
 class EvaluationSection(_Frozen):
     benchmark: Literal["unit", "internal", "swebench"] = "unit"
     split: Literal["validation", "test"] = "validation"
+    # unit/internal: JSONL of Task records. swebench: optional local JSONL of raw instances
+    # (otherwise loaded from the Hugging Face hub).
+    tasks_path: str | None = None
     swebench_dataset: str = "princeton-nlp/SWE-bench_Lite"
     instance_ids: tuple[str, ...] = ()
     subset_size: int | None = Field(default=None, gt=0)
     num_samples: int = Field(default=1, gt=0, description="attempts per task (pass@k)")
+    max_workers: int = Field(default=1, ge=1, description="tasks evaluated in parallel")
+    resume: bool = True
+    # Statistics
+    confidence: float = Field(default=0.95, gt=0.5, lt=1)
+    bootstrap_resamples: int = Field(default=10_000, ge=100)
+    assumed_discordance: float = Field(
+        default=0.2, gt=0, le=1, description="fraction of tasks expected to flip; for MDE"
+    )
+    # Task validation (gold patch must fix F2P; reruns detect flaky tests)
+    flaky_reruns: int = Field(default=0, ge=0)
+    # Official SWE-bench harness
+    harness_max_workers: int = Field(default=4, ge=1)
+    harness_timeout_s: int = Field(default=1800, gt=0)
+    harness_namespace: str | None = "swebench"
 
 
 class TrackingSection(_Frozen):

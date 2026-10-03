@@ -82,10 +82,8 @@ class RunTest(Tool[RunTestInput, TestRunOutput]):
     def execute(self, args: RunTestInput, ctx: ToolContext) -> TestRunOutput:
         if args.test_id.startswith("-") or not _TEST_ID.match(args.test_id):
             raise ToolError(f"invalid test id {args.test_id!r}")
-        if ctx.task.test_framework == "unittest":
-            cmd: tuple[str, ...] = ("python", "-m", "unittest", "-v", args.test_id)
-        else:
-            cmd = (*ctx.task.test_command, args.test_id)
+        # Every supported runner accepts a test id as a trailing positional argument.
+        cmd = (*ctx.task.test_command, args.test_id)
         return run_test_command(ctx, cmd)
 
 

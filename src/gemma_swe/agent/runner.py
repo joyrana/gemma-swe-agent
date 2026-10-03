@@ -44,7 +44,7 @@ def run_task(
     sandbox_holder: list[Sandbox] = []
 
     def factory() -> Sandbox:
-        sb = create_sandbox(ws.root, sb_cfg, instance_id=task.task_id)
+        sb = create_sandbox(ws.root, sb_cfg, instance_id=task.task_id, diff_provider=ws.diff)
         sandbox_holder.append(sb)
         for cmd in task.setup_commands:
             sb.run(cmd)

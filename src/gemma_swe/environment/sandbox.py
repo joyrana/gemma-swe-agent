@@ -19,6 +19,7 @@ refused by config validation unless ``isolated_research_environment: true``.
 from __future__ import annotations
 
 import os
+import shlex
 import shutil
 import signal
 import subprocess
@@ -29,6 +30,7 @@ from collections.abc import Callable, Sequence
 from pathlib import Path
 
 from gemma_swe.config import SandboxSection
+from gemma_swe.environment.diffs import parse_diff
 from gemma_swe.environment.execution import ExecResult
 
 CONTAINER_WORKDIR = "/workspace"
@@ -195,6 +197,13 @@ class _suppress_process_errors:  # noqa: N801 - used as a context manager
 # ----------------------------------------------------------------------------- docker
 
 
+def image_for(template: str, instance_id: str) -> str:
+    """``{instance_id}`` as given; ``{instance_key}`` in SWE-bench image naming
+    (``__`` → ``_1776_``, lowercase)."""
+    key = instance_id.replace("__", "_1776_").lower()
+    return template.format(instance_id=instance_id, instance_key=key)
+
+
 def docker_create_args(
     config: SandboxSection,
     workspace: Path,
@@ -203,6 +212,7 @@ def docker_create_args(
     uid_gid: str | None = None,
 ) -> list[str]:
     """Pure function so the isolation flags can be unit-tested without a Docker daemon."""
+    workdir = config.container_workdir
     args = [
         "run",
         "--detach",
@@ -221,18 +231,18 @@ def docker_create_args(
         str(config.pids_limit),
         "--security-opt",
         "no-new-privileges",
-        "--mount",
-        f"type=bind,source={workspace},target={CONTAINER_WORKDIR}",
         "--workdir",
-        CONTAINER_WORKDIR,
+        workdir,
         "--tmpfs",
         "/tmp:rw,exec,size=512m",
         "--label",
         "gemma-swe=sandbox",
     ]
+    if config.sync == "mount":
+        args += ["--mount", f"type=bind,source={workspace},target={workdir}"]
     if config.drop_capabilities:
         args += ["--cap-drop", "ALL"]
-    if config.read_only_rootfs:
+    if config.read_only_rootfs and config.sync == "mount":
         args += ["--read-only", "--tmpfs", "/root:rw,size=256m"]
     if uid_gid:
         args += ["--user", uid_gid]
@@ -243,11 +253,27 @@ def docker_create_args(
 
 
 def docker_exec_args(
-    name: str, command: Sequence[str], timeout_s: float, cwd: str | None = None
+    name: str,
+    command: Sequence[str],
+    timeout_s: float,
+    cwd: str | None = None,
+    base: str = CONTAINER_WORKDIR,
 ) -> list[str]:
-    workdir = CONTAINER_WORKDIR if cwd is None else f"{CONTAINER_WORKDIR}/{cwd.lstrip('/')}"
+    workdir = base if cwd is None else f"{base}/{cwd.lstrip('/')}"
     inner = ["timeout", "--signal=KILL", f"{max(1, int(timeout_s))}s", *command]
     return ["exec", "--workdir", workdir, name, *inner]
+
+
+def docker_sync_script(workdir: str, stale_new_files: Sequence[str]) -> str:
+    """Shell script (run in the container, diff on stdin) that resets tracked files, removes
+    files created by the previous sync, and applies the current agent diff. Untracked build
+    artifacts (compiled extensions) are deliberately left in place."""
+    rm = " ".join(shlex.quote(f) for f in stale_new_files)
+    parts = [f"cd {shlex.quote(workdir)}", "git checkout -q -- ."]
+    if rm:
+        parts.append(f"rm -f -- {rm}")
+    parts.append("git apply --whitespace=nowarn -")
+    return " && ".join(parts)
 
 
 class DockerSandbox(Sandbox):
@@ -258,12 +284,19 @@ class DockerSandbox(Sandbox):
         *,
         instance_id: str = "",
         docker_bin: str = "docker",
-        run_as_host_user: bool = True,
+        run_as_host_user: bool | None = None,
+        diff_provider: Callable[[], str] | None = None,
     ) -> None:
         super().__init__(workspace, config)
+        if config.sync == "patch" and diff_provider is None:
+            raise SandboxError("sync=patch requires a diff_provider")
         self.docker_bin = docker_bin
-        self.image = config.image.format(instance_id=instance_id)
+        self.image = image_for(config.image, instance_id)
         self.name = f"gswe-{uuid.uuid4().hex[:12]}"
+        self._diff_provider = diff_provider
+        self._synced_diff = ""
+        if run_as_host_user is None:
+            run_as_host_user = config.sync == "mount"
         uid_gid = f"{os.getuid()}:{os.getgid()}" if run_as_host_user else None
         create = docker_create_args(config, self.workspace, self.name, self.image, uid_gid)
         result = subprocess.run(
@@ -274,12 +307,35 @@ class DockerSandbox(Sandbox):
 
     @property
     def workdir(self) -> str:
-        return CONTAINER_WORKDIR
+        return self.config.container_workdir
+
+    def _sync(self) -> None:
+        assert self._diff_provider is not None
+        diff = self._diff_provider()
+        if diff == self._synced_diff:
+            return
+        stale = [f.path for f in parse_diff(self._synced_diff) if f.is_new]
+        script = docker_sync_script(self.workdir, stale)
+        proc = subprocess.run(
+            [self.docker_bin, "exec", "-i", self.name, "sh", "-c", script],
+            input=diff.encode() if diff else b"",
+            capture_output=True,
+            timeout=120,
+            check=False,
+        )
+        if proc.returncode != 0 and diff.strip():
+            raise SandboxError(f"failed to sync workspace into container: {proc.stderr[:2000]!r}")
+        self._synced_diff = diff
 
     def _spawn(
         self, command: Sequence[str], timeout_s: float, cwd: str | None
     ) -> tuple[int, bytes, bytes, bool]:
-        argv = [self.docker_bin, *docker_exec_args(self.name, command, timeout_s, cwd)]
+        if self.config.sync == "patch":
+            self._sync()
+        argv = [
+            self.docker_bin,
+            *docker_exec_args(self.name, command, timeout_s, cwd, base=self.workdir),
+        ]
         try:
             proc = subprocess.run(argv, capture_output=True, timeout=timeout_s + 15, check=False)
         except subprocess.TimeoutExpired as e:
@@ -300,7 +356,15 @@ class DockerSandbox(Sandbox):
         super().close()
 
 
-def create_sandbox(workspace: Path, config: SandboxSection, *, instance_id: str = "") -> Sandbox:
+def create_sandbox(
+    workspace: Path,
+    config: SandboxSection,
+    *,
+    instance_id: str = "",
+    diff_provider: Callable[[], str] | None = None,
+) -> Sandbox:
     if config.backend == "docker":
-        return DockerSandbox(workspace, config, instance_id=instance_id)
+        return DockerSandbox(
+            workspace, config, instance_id=instance_id, diff_provider=diff_provider
+        )
     return LocalSandbox(workspace, config)

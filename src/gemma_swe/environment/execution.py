@@ -147,7 +147,35 @@ def parse_unittest(output: str) -> tuple[dict[str, TestStatus], bool]:
     return outcomes, collection_error
 
 
-PARSERS = {"pytest": parse_pytest, "unittest": parse_unittest}
+# sympy's bin/test --verbose: a file header "path/test_x.py[N]" then "test_name ok|F|E|f|s|X".
+_SYMPY_LINE = re.compile(r"^(test_\w+)\s+(ok|F|E|f|s|w|X|Skipped)\s*$")
+_SYMPY_STATUS = {
+    "ok": TestStatus.PASSED,
+    "f": TestStatus.PASSED,  # expected failure
+    "F": TestStatus.FAILED,
+    "E": TestStatus.ERROR,
+    "X": TestStatus.FAILED,  # unexpected pass
+    "s": TestStatus.SKIPPED,
+    "w": TestStatus.SKIPPED,
+    "Skipped": TestStatus.SKIPPED,
+}
+
+
+def parse_sympy(output: str) -> tuple[dict[str, TestStatus], bool]:
+    outcomes: dict[str, TestStatus] = {}
+    for line in output.splitlines():
+        m = _SYMPY_LINE.match(line.strip())
+        if m:
+            outcomes[m.group(1)] = _SYMPY_STATUS[m.group(2)]
+    return outcomes, "ImportError" in output and not outcomes
+
+
+PARSERS = {
+    "pytest": parse_pytest,
+    "unittest": parse_unittest,
+    "django": parse_unittest,  # tests/runtests.py --verbosity 2 prints unittest-style lines
+    "sympy": parse_sympy,
+}
 
 
 def parse_test_output(framework: str, result: ExecResult) -> TestRunResult:
