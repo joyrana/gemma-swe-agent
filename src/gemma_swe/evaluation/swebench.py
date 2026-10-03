@@ -72,6 +72,7 @@ def instance_to_task(inst: dict[str, Any], split: str | None = None) -> Task:
         ),
         test_framework=framework,
         test_command=test_cmd,
+        python_command=("bash", "-c", _ACTIVATE + 'python "$@"', "_"),
         fail_to_pass=_as_list(inst.get("FAIL_TO_PASS")),
         pass_to_pass=_as_list(inst.get("PASS_TO_PASS")),
         source="swebench",

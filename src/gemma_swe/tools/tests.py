@@ -139,3 +139,27 @@ class RunStaticAnalysis(Tool[NoInput, ExecOutput]):
 
     def execute(self, args: NoInput, ctx: ToolContext) -> ExecOutput:
         return _exec(ctx, ctx.task.static_analysis_command, "static_analysis")
+
+
+class RunScriptInput(ToolInput):
+    path: str = Field(description="a Python file inside the scratch directory")
+
+
+class RunScript(Tool[RunScriptInput, ExecOutput]):
+    name = "run_script"
+    description = (
+        "Run a Python script you wrote in the scratch directory (e.g. a reproduction of the "
+        "issue). Scripts elsewhere are refused."
+    )
+    category = ToolCategory.EXECUTION
+    input_model = RunScriptInput
+    output_model = ExecOutput
+    deterministic = False
+
+    def execute(self, args: RunScriptInput, ctx: ToolContext) -> ExecOutput:
+        scratch = ctx.workspace.scratch_dir.rstrip("/") + "/"
+        path = ctx.workspace.resolve(args.path, must_exist=True)
+        rel = ctx.workspace.relative(path)
+        if not rel.startswith(scratch) or not rel.endswith(".py"):
+            raise ToolError(f"run_script only runs .py files under {scratch}")
+        return _exec(ctx, (*ctx.task.python_command, rel), "script")

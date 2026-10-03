@@ -23,8 +23,8 @@ from gemma_swe.agent.actions import ActionParseError, extract_patch, parse_actio
 from gemma_swe.agent.coder import code_prompt
 from gemma_swe.agent.events import EventLogger, EventType
 from gemma_swe.agent.planner import PLAN_INSTRUCTIONS, parse_plan
-from gemma_swe.agent.retrieval import retrieve_files
 from gemma_swe.agent.reviewer import review_patch
+from gemma_swe.agent.single_shot import single_shot_messages
 from gemma_swe.agent.state import AgentState, check_budget
 from gemma_swe.config import Config
 from gemma_swe.datasets.schema import (
@@ -38,7 +38,6 @@ from gemma_swe.environment.execution import TestRunResult
 from gemma_swe.environment.repository import WorkspaceError
 from gemma_swe.models.interface import Generation, Message, ModelError, ModelProvider
 from gemma_swe.tools.base import ErrorType, ToolCategory, ToolContext, ToolInvocation, ToolRegistry
-from gemma_swe.tools.filesystem import read_text
 from gemma_swe.tools.sandbox import default_registry, registry_for
 
 STAGE_LIMIT = "__stage_limit__"
@@ -110,28 +109,11 @@ class Orchestrator:
     def _single_shot(self, state: AgentState) -> None:
         state.stage = Stage.SINGLE_SHOT
         ws = self.ctx.workspace
-        hits = retrieve_files(ws, state.issue, top_k=self.cfg.retrieval_top_k, exclude_tests=True)
-        files = []
-        for h in hits:
-            try:
-                files.append((h.path, read_text(ws.resolve(h.path))))
-            except Exception as e:  # unreadable file: skip, but record why
-                state.errors.append(f"retrieval skipped {h.path}: {e}")
-        state.selected_files = [h.path for h in hits]
-        budget_chars = max(
-            2000, (self.config.model.max_context_tokens - self.config.model.max_new_tokens) * 3
-        )
-        context = prompts.file_context(files, budget_chars)
+        messages, selected, errors = single_shot_messages(ws, state.task, self.config)
+        state.selected_files = selected
+        state.errors = [*state.errors, *errors]
         self.log.emit(EventType.REPOSITORY_ANALYSIS, retrieved=state.selected_files)
-        state.messages = [
-            Message(role="system", content="You are a careful software engineer."),
-            Message(
-                role="user",
-                content=prompts.task_prompt(state.task, context)
-                + "\n\n"
-                + prompts.SINGLE_SHOT_INSTRUCTIONS,
-            ),
-        ]
+        state.messages = messages
         started = datetime.now(UTC)
         gen = self._generate(state)
         patch = extract_patch(gen.text)
@@ -208,6 +190,8 @@ class Orchestrator:
         edit_reg = self.registry.subset(
             {ToolCategory.REPOSITORY, ToolCategory.GIT, ToolCategory.EDIT}
         )
+        if "run_script" in self.registry:  # reproduction scripts while coding
+            edit_reg.register(self.registry.get("run_script"))
         debug_reg = self.registry  # everything enabled
         controls = ["give_up", "done_editing"] + (
             ["submit_plan"] if comps.planning else ["start_coding"]
@@ -540,8 +524,9 @@ class Orchestrator:
             state.final_patch = ""
         if self.cfg.components.review and self.cfg.mode == "structured" and state.final_patch:
             state.stage = Stage.REVIEW
+            planned = state.current_plan.files_to_change if state.current_plan else None
             flags = review_patch(
-                state.final_patch, self.config.reward.reward_hacking.protected_path_globs
+                state.final_patch, self.config.reward.reward_hacking.protected_path_globs, planned
             )
             state.review_flags = flags
             self.log.emit(EventType.REVIEW_FLAGS, flags=[f.model_dump() for f in flags])
