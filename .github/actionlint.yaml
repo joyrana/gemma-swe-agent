@@ -1,0 +1,4 @@
+# Custom labels for self-hosted runners used by manually triggered experiment workflows.
+self-hosted-runner:
+  labels:
+    - gpu
