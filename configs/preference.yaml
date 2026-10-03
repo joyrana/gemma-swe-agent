@@ -9,17 +9,25 @@ experiment:
 model:
   adapter_path: checkpoints/sft/final
 
+model:
+  load_in_4bit: false   # the SFT adapter is merged into the weights (reference = SFT policy)
+
 dataset:
   name: preference-pairs
   version: 0.1.0
+  root: datasets/processed/preferences   # built by `gemma-swe dataset preferences`
   splits:
-    train: processed/preferences/train.jsonl
-    validation: processed/preferences/validation.jsonl
+    train: train
+    validation: null
 
 training:
   stage: preference
+  adapter_output: checkpoints/preference/final
   preference:
-    algorithm: dpo       # any TRL preference trainer; see docs/training.md
+    algorithm: dpo       # TRL DPOTrainer; loss_type selects DPO / IPO / SimPO-style variants
     beta: 0.1
+    loss_type: [sigmoid]
+    pair_mode: patch
+    min_reward_margin: 0.25
   optim:
     learning_rate: 5.0e-6
