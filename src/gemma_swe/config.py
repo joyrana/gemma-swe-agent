@@ -76,7 +76,11 @@ class ExperimentSection(_Frozen):
 
 
 class ModelSection(_Frozen):
-    provider: Literal["mock", "gemma"] = "mock"
+    # mock: scripted responses (CI / smoke only)
+    # gemma: in-process Hugging Face transformers (+ optional PEFT adapter)
+    # openai_compatible: any OpenAI-compatible chat server, e.g. vLLM serving Gemma 4 —
+    #   the recommended path for evaluation throughput.
+    provider: Literal["mock", "gemma", "openai_compatible"] = "mock"
     # Hugging Face id. Verified against HF / ai.google.dev in Oct 2026; Gemma 4 ships
     # E2B, E4B, 12B, 26B-A4B (MoE) and 31B sizes. Weights are gated (license acceptance).
     name: str = "mock"
@@ -88,6 +92,18 @@ class ModelSection(_Frozen):
     max_new_tokens: int = Field(default=2048, gt=0)
     temperature: float = Field(default=0.0, ge=0.0, le=2.0)
     top_p: float = Field(default=1.0, gt=0.0, le=1.0)
+    base_url: str | None = None  # openai_compatible only
+    api_key_env: str | None = None  # name of the env var holding the key (never the key)
+    request_timeout_s: float = Field(default=600.0, gt=0)
+    mock_script: str | None = Field(
+        default=None, description="JSON file: task_id -> list of scripted model responses"
+    )
+
+    @model_validator(mode="after")
+    def _provider_fields(self) -> Self:
+        if self.provider == "openai_compatible" and not self.base_url:
+            raise ValueError("model.base_url is required for provider=openai_compatible")
+        return self
 
 
 class AgentComponents(_Frozen):
@@ -111,11 +127,23 @@ class AgentSection(_Frozen):
     max_total_tokens: int = Field(default=200_000, gt=0)
     wall_clock_timeout_s: float = Field(default=1800.0, gt=0)
     max_failed_commands: int = Field(default=20, gt=0)
+    max_invalid_actions: int = Field(default=10, gt=0)
+    # Context management: observations longer than this are truncated in the prompt
+    # (the full, size-capped observation is still recorded in the trajectory).
+    max_observation_chars: int = Field(default=8000, gt=100)
+    keep_recent_observations: int = Field(default=6, ge=1)
+    retrieval_top_k: int = Field(default=5, ge=1)
+    stage_max_steps: int = Field(default=15, gt=0, description="per-stage cap (structured)")
+    # Files the agent creates here (repro scripts) are excluded from the final patch.
+    scratch_dir: str = ".agent_scratch"
 
 
 class SandboxSection(_Frozen):
     backend: Literal["docker", "local_unsafe"] = "docker"
+    # May contain {instance_id}, e.g. SWE-bench per-instance images.
     image: str = "python:3.11-slim"
+    workspace_root: str = ".workspaces"
+    keep_workspaces: bool = False
     cpus: float = Field(default=2.0, gt=0)
     memory_mb: int = Field(default=4096, ge=256)
     pids_limit: int = Field(default=512, gt=0)

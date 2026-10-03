@@ -68,6 +68,11 @@ src = ["src", "tests"]
 
 [tool.ruff.lint]
 select = ["E", "F", "W", "I", "B", "UP", "SIM", "RUF", "N"]
+ignore = [
+  "N818",    # domain exception names (PathViolation) read better without "Error"
+  "RUF001", "RUF002", "RUF003",  # unicode arrows/dashes in prose are intentional
+  "SIM905",  # str.split() for word lists is more readable than long literals
+]
 
 [tool.mypy]
 python_version = "3.11"
