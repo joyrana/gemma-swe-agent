@@ -84,19 +84,14 @@ def test_validate_rejects_non_experiment(runner: CliRunner, tmp_path: Path) -> N
     assert "missing file" in result.output
 
 
-@pytest.mark.parametrize(
-    "argv",
-    [
-        ["train", "sft", "--config", "c.yaml"],
-        ["train", "preference", "--config", "c.yaml"],
-        ["train", "rl", "--config", "c.yaml"],
-    ],
-)
-def test_future_commands_refuse_honestly(runner: CliRunner, argv: list[str]) -> None:
-    result = runner.invoke(app, argv)
+def test_train_without_ml_stack_refuses_honestly(runner: CliRunner, config_dir: Path) -> None:
+    import importlib.util
+
+    if importlib.util.find_spec("torch") and importlib.util.find_spec("peft"):
+        pytest.skip("ML stack installed: covered by tests/integration/test_training_smoke.py")
+    result = runner.invoke(app, ["train", "sft", "--config", str(config_dir / "sft_smoke.yaml")])
     assert result.exit_code == EXIT_NOT_IMPLEMENTED
-    assert "not implemented yet" in result.output
-    assert "Nothing was run" in result.output
+    assert "Nothing was trained" in result.output
 
 
 def test_run_single_task(runner: CliRunner, config_dir: Path, tmp_path: Path) -> None:

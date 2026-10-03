@@ -58,6 +58,7 @@ markers = [
   "integration: crosses process / filesystem boundaries",
   "docker: requires a working Docker daemon",
   "gpu: requires a CUDA GPU (never run in default CI)",
+  "train: needs the [train] extra (torch, transformers, peft, trl)",
   "slow: long-running",
 ]
 
@@ -84,5 +85,6 @@ plugins = ["pydantic.mypy"]
 files = ["src/gemma_swe"]
 
 [[tool.mypy.overrides]]
-module = ["torch.*", "transformers.*", "peft.*", "trl.*", "docker.*", "mlflow.*"]
+module = ["torch.*", "transformers.*", "peft.*", "trl.*", "docker.*", "mlflow.*", "datasets", "datasets.*", "swebench.*"]
 ignore_missing_imports = true
+follow_imports = "skip"

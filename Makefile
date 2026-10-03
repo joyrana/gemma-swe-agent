@@ -2,7 +2,7 @@
 
 PY ?= python
 CLI ?= gemma-swe
-CONFIGS := configs/smoke.yaml configs/base.yaml configs/development.yaml configs/sft.yaml configs/preference.yaml configs/rl.yaml configs/evaluation.yaml
+CONFIGS := configs/smoke.yaml configs/collect_smoke.yaml configs/collect.yaml configs/sft_smoke.yaml configs/preference_smoke.yaml configs/rl_smoke.yaml configs/base.yaml configs/development.yaml configs/sft.yaml configs/preference.yaml configs/rl.yaml configs/evaluation.yaml
 
 help:
 	@echo "install            Install package with dev extras (CPU only)"

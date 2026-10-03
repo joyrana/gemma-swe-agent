@@ -7,6 +7,7 @@ rather than pretending to do work.
 
 from __future__ import annotations
 
+from collections.abc import Callable
 from pathlib import Path
 from typing import NoReturn
 
@@ -484,25 +485,117 @@ def train() -> None:
     """Post-training stages."""
 
 
+def _train(
+    kind: str, config_path: Path, overrides: tuple[str, ...], output_dir: Path | None
+) -> None:
+    import sys
+
+    from gemma_swe.datasets.versioning import ManifestError
+    from gemma_swe.training.common import TrainingUnavailable
+
+    cfg = _load(config_path, overrides)
+    try:
+        if kind == "sft":
+            from gemma_swe.training.sft import run_sft as fn
+        elif kind == "preference":
+            from gemma_swe.training.preference import run_preference as fn
+        else:
+            from gemma_swe.training.rl import run_rl as fn
+        out = fn(cfg, output_dir=output_dir, command=sys.argv)
+    except TrainingUnavailable as e:
+        _fail(f"{e}\nNothing was trained.", EXIT_NOT_IMPLEMENTED)
+    except (ManifestError, ValueError) as e:
+        _fail(str(e))
+    click.echo(f"adapter: {out.adapter}\nexperiment: {out.layout.root}")
+    for k, v in out.metrics.metrics.items():
+        click.echo(f"  {k}: {v.render()}")
+
+
+_train_opts = [
+    click.option("--config", "config_path", type=_existing_file, required=True),
+    _set_option,
+    click.option("--output-dir", type=click.Path(path_type=Path), default=None),
+]
+
+
+def _with_train_opts(f: Callable[..., None]) -> Callable[..., None]:
+    for opt in reversed(_train_opts):
+        f = opt(f)
+    return f
+
+
 @train.command("sft")
-@click.option("--config", "config_path", type=click.Path(path_type=Path), required=True)
-def train_sft(config_path: Path) -> None:
-    """Supervised fine-tuning with LoRA/QLoRA. (Phase 4)"""
-    _not_yet("train sft", 4)
+@_with_train_opts
+def train_sft(config_path: Path, overrides: tuple[str, ...], output_dir: Path | None) -> None:
+    """Supervised fine-tuning with LoRA/QLoRA on a versioned dataset."""
+    _train("sft", config_path, overrides, output_dir)
 
 
 @train.command("preference")
-@click.option("--config", "config_path", type=click.Path(path_type=Path), required=True)
-def train_preference(config_path: Path) -> None:
-    """Preference optimization. (Phase 6)"""
-    _not_yet("train preference", 6)
+@_with_train_opts
+def train_preference(
+    config_path: Path, overrides: tuple[str, ...], output_dir: Path | None
+) -> None:
+    """Preference optimisation (DPO family) on execution-ranked pairs."""
+    _train("preference", config_path, overrides, output_dir)
 
 
 @train.command("rl")
-@click.option("--config", "config_path", type=click.Path(path_type=Path), required=True)
-def train_rl(config_path: Path) -> None:
-    """Execution-guided RL. (Phase 7)"""
-    _not_yet("train rl", 7)
+@_with_train_opts
+def train_rl(config_path: Path, overrides: tuple[str, ...], output_dir: Path | None) -> None:
+    """Execution-guided RL (GRPO; single-step or multi-turn)."""
+    _train("rl", config_path, overrides, output_dir)
+
+
+@dataset.command("preferences")
+@click.option(
+    "--experiment",
+    "exp_dirs",
+    type=click.Path(exists=True, path_type=Path),
+    multiple=True,
+    required=True,
+    help="collection experiment dir(s)",
+)
+@click.option(
+    "--tasks",
+    "task_paths",
+    type=_existing_file,
+    multiple=True,
+    required=True,
+    help="the tasks those rollouts were run on (with hidden data)",
+)
+@click.option("--eval-tasks", "eval_paths", type=_existing_file, multiple=True)
+@click.option(
+    "--config",
+    "config_path",
+    type=_existing_file,
+    default="configs/preference.yaml",
+    show_default=True,
+)
+@_set_option
+@click.option("--output", type=click.Path(path_type=Path), required=True)
+@click.option("--version", "version_", default="0.1.0", show_default=True)
+def dataset_preferences(
+    exp_dirs: tuple[Path, ...],
+    task_paths: tuple[Path, ...],
+    eval_paths: tuple[Path, ...],
+    config_path: Path,
+    overrides: tuple[str, ...],
+    output: Path,
+    version_: str,
+) -> None:
+    """Build preference pairs by ranking same-task rollouts with the execution reward."""
+    from gemma_swe.datasets.preferences import build_preference_dataset
+    from gemma_swe.environment.task import load_tasks
+
+    cfg = _load(config_path, overrides)
+    tasks = {t.task_id: t for p in task_paths for t in load_tasks(p)}
+    eval_tasks = [t for p in eval_paths for t in load_tasks(p)]
+    m = build_preference_dataset(
+        list(exp_dirs), tasks, eval_tasks, cfg, output, name="preference-pairs", version=version_
+    )
+    for k, v in sorted(m.counts.items()):
+        click.echo(f"{k:<32}{v}")
 
 
 if __name__ == "__main__":
