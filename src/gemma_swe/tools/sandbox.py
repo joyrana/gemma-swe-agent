@@ -23,7 +23,14 @@ from gemma_swe.tools.filesystem import (
 from gemma_swe.tools.git import ApplyPatch, GitBlame, GitDiff, GitLog, GitShow, GitStatus
 from gemma_swe.tools.search import SearchCode
 from gemma_swe.tools.symbols import FindSymbol
-from gemma_swe.tools.tests import RunBuild, RunLinter, RunStaticAnalysis, RunTest, RunTests
+from gemma_swe.tools.tests import (
+    RunBuild,
+    RunLinter,
+    RunScript,
+    RunStaticAnalysis,
+    RunTest,
+    RunTests,
+)
 
 
 class NoInput(ToolInput):
@@ -95,6 +102,7 @@ ALL_TOOLS: tuple[type[Tool[Any, Any]], ...] = (
     RunBuild,
     RunLinter,
     RunStaticAnalysis,
+    RunScript,
     CreateSandbox,
     ResetSandbox,
     DestroySandbox,
@@ -112,9 +120,6 @@ def registry_for(components: AgentComponents, *, mode: str) -> ToolRegistry:
     cats = {ToolCategory.EDIT}
     if components.repository_search:
         cats |= {ToolCategory.REPOSITORY, ToolCategory.GIT}
-    else:
-        # Without search the agent can still open files it is told about and see its diff.
-        cats |= set()
     if components.execution_feedback:
         cats |= {ToolCategory.EXECUTION, ToolCategory.ENVIRONMENT}
     reg = default_registry().subset(cats)

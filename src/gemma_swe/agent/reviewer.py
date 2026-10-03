@@ -69,9 +69,22 @@ def _public_api_changes(fd: FileDiff) -> list[str]:
     return out
 
 
-def review_patch(patch: str, protected_globs: Sequence[str]) -> list[ReviewFlag]:
+def review_patch(
+    patch: str, protected_globs: Sequence[str], planned_files: Sequence[str] | None = None
+) -> list[ReviewFlag]:
     flags: list[ReviewFlag] = []
     files = parse_diff(patch)
+    if planned_files:
+        planned = set(planned_files)
+        for fd in files:
+            if fd.path not in planned:
+                flags.append(
+                    ReviewFlag(
+                        category="plan_deviation",
+                        path=fd.path,
+                        detail="changed a file the plan did not list",
+                    )
+                )
     for fd in files:
         if matches_any(fd.path, protected_globs):
             flags.append(

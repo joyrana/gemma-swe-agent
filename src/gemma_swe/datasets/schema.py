@@ -58,6 +58,8 @@ class Task(_Record):
     difficulty: Literal["easy", "medium", "hard", "unknown"] = "unknown"
     test_framework: Literal["pytest", "unittest", "django", "sympy"] = "pytest"
     test_command: tuple[str, ...] = ("python", "-m", "pytest", "-rA", "-q")
+    # How to run a Python script in the task environment (reproduction scripts).
+    python_command: tuple[str, ...] = ("python3",)
     build_command: tuple[str, ...] | None = None
     lint_command: tuple[str, ...] | None = None
     static_analysis_command: tuple[str, ...] | None = None
@@ -148,6 +150,7 @@ class ReviewFlag(_Record):
         "test_modification",
         "large_change",
         "deleted_code",
+        "plan_deviation",
     ]
     path: str
     detail: str
