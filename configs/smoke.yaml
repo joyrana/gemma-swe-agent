@@ -1,0 +1,31 @@
+# CI / laptop smoke runs: scripted mock model on the Level-1 unit benchmark.
+# Uses the local sandbox, which is ONLY acceptable because CI runners are disposable VMs.
+# For Docker isolation use: --set sandbox.backend=docker --set sandbox.isolated_research_environment=false
+extends: base.yaml
+
+experiment:
+  name: smoke
+  description: Pipeline smoke test with scripted mock responses. Results are meaningless.
+  tier: smoke
+
+model:
+  provider: mock
+  mock_script: benchmarks/unit/mock_scripts.json
+
+sandbox:
+  backend: local_unsafe
+  isolated_research_environment: true
+  command_timeout_s: 60
+
+agent:
+  max_steps: 40
+  wall_clock_timeout_s: 300
+
+dataset:
+  name: unit
+  version: 0.1.0
+  root: benchmarks/unit
+
+evaluation:
+  benchmark: unit
+  split: validation
