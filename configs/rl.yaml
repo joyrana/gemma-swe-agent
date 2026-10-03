@@ -1,0 +1,28 @@
+# Execution-guided RL in the sandbox environment (Phase 7). Hypothesis H2.
+extends: sft.yaml
+
+experiment:
+  name: rl
+  description: Policy optimization with the execution-guided reward.
+  hypotheses: [H2]
+
+model:
+  adapter_path: checkpoints/sft/final
+  temperature: 0.7       # exploration during rollouts; evaluation configs reset to 0.0
+
+dataset:
+  name: rl-tasks
+  version: 0.1.0
+  splits:
+    train: processed/rl_tasks/train.jsonl
+    validation: processed/rl_tasks/validation.jsonl
+
+training:
+  stage: rl
+  rl:
+    algorithm: grpo      # configurable; see docs/training.md
+    group_size: 4
+    kl_coef: 0.04
+    max_episode_steps: 30
+  optim:
+    learning_rate: 1.0e-6

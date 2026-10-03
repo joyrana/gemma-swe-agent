@@ -1,0 +1,88 @@
+# Base configuration. Every other config `extends` this file (directly or transitively).
+# Defaults here are SAFE and CHEAP: mock model, Docker sandbox with no network, smoke tier.
+# Full field reference: docs/configuration.md
+schema_version: 1
+
+experiment:
+  name: base
+  description: Default smoke configuration; validates code paths only.
+  tier: smoke            # smoke | development | research | full_benchmark
+  seed: 0
+  hypotheses: []
+
+model:
+  provider: mock         # mock | gemma
+  name: mock
+  revision: null         # pin an HF commit sha for research tiers (enforced)
+  dtype: auto
+  load_in_4bit: false
+  max_context_tokens: 32768
+  max_new_tokens: 2048
+  temperature: 0.0
+  top_p: 1.0
+
+agent:
+  mode: structured       # prompt_only | unconstrained | structured
+  components:
+    planning: true
+    repository_search: true
+    execution_feedback: true
+    repair_loop: true
+    review: true
+  interactive: false
+  max_steps: 50
+  max_repairs: 3
+  max_tool_calls: 100
+  max_total_tokens: 200000
+  wall_clock_timeout_s: 1800
+  max_failed_commands: 20
+
+sandbox:
+  backend: docker
+  image: python:3.11-slim
+  cpus: 2.0
+  memory_mb: 4096
+  pids_limit: 512
+  command_timeout_s: 300
+  network: none
+  read_only_rootfs: true
+  drop_capabilities: true
+  isolated_research_environment: false
+  allow_secrets: false
+
+reward:
+  # EXPERIMENTAL coefficients (spec §14). Not tuned. Not claimed to be optimal.
+  weights:
+    test_success: 1.0
+    correctness: 1.0
+    regression_free: 1.0
+    minimality: 0.25
+    efficiency: 0.25
+    failed_execution: 0.25
+    unnecessary_changes: 0.25
+  reward_hacking:
+    enabled: true
+    action: reject       # reject | penalize
+    penalty: -1.0
+
+dataset:
+  name: smoke
+  version: 0.0.0
+  root: datasets
+  splits: {train: null, validation: null, test: null}
+  subset_size: null
+  subset_seed: 0
+
+training:
+  stage: none            # none | sft | preference | rl
+
+evaluation:
+  benchmark: unit        # unit | internal | swebench
+  split: validation      # validation | test (test is touched only for final reported runs)
+  num_samples: 1
+
+tracking:
+  backend: local         # local | mlflow
+  output_dir: experiments
+  log_jsonl: true
+  log_human_readable: true

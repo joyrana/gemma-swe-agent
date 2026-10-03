@@ -1,0 +1,25 @@
+# Preference optimization on execution-ranked trajectory pairs (Phase 6). Hypothesis H2.
+extends: sft.yaml
+
+experiment:
+  name: preference
+  description: Preference optimization starting from the SFT adapter.
+  hypotheses: [H2]
+
+model:
+  adapter_path: checkpoints/sft/final
+
+dataset:
+  name: preference-pairs
+  version: 0.1.0
+  splits:
+    train: processed/preferences/train.jsonl
+    validation: processed/preferences/validation.jsonl
+
+training:
+  stage: preference
+  preference:
+    algorithm: dpo       # any TRL preference trainer; see docs/training.md
+    beta: 0.1
+  optim:
+    learning_rate: 5.0e-6
