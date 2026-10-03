@@ -2,7 +2,7 @@
 
 PY ?= python
 CLI ?= gemma-swe
-CONFIGS := configs/base.yaml configs/development.yaml configs/sft.yaml configs/preference.yaml configs/rl.yaml configs/evaluation.yaml
+CONFIGS := configs/smoke.yaml configs/base.yaml configs/development.yaml configs/sft.yaml configs/preference.yaml configs/rl.yaml configs/evaluation.yaml
 
 help:
 	@echo "install            Install package with dev extras (CPU only)"
@@ -20,12 +20,12 @@ install-train:
 	$(PY) -m pip install -e ".[dev,train,tracking,sandbox]"
 
 lint:
-	ruff check src tests scripts
-	ruff format --check src tests scripts
+	ruff check src tests benchmarks
+	ruff format --check src tests benchmarks
 
 format:
-	ruff format src tests scripts
-	ruff check --fix src tests scripts
+	ruff format src tests benchmarks
+	ruff check --fix src tests benchmarks
 
 typecheck:
 	mypy

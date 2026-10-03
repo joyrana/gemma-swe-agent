@@ -20,8 +20,8 @@ jobs:
       - uses: actions/setup-python@v5
         with: { python-version: "3.12" }
       - run: pip install -e ".[dev]"
-      - run: ruff check src tests
-      - run: ruff format --check src tests
+      - run: ruff check src tests benchmarks
+      - run: ruff format --check src tests benchmarks
 
   typecheck:
     runs-on: ubuntu-latest
@@ -44,8 +44,19 @@ jobs:
       - run: pip install -e ".[dev]"
       - name: Unit tests
         run: pytest tests/unit
-      - name: Integration tests (no Docker, no GPU)
-        run: pytest tests/integration -m "not docker and not gpu"
+      - name: Integration tests (no GPU)
+        run: pytest tests/integration -m "not gpu"
+
+  sandbox-docker:
+    # GitHub-hosted runners ship a Docker daemon: exercise the real isolation flags.
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with: { python-version: "3.12" }
+      - run: pip install -e ".[dev]"
+      - run: docker pull python:3.11-slim
+      - run: pytest tests/unit/test_sandbox.py -v
 
   schema-and-cli:
     runs-on: ubuntu-latest
@@ -56,8 +67,12 @@ jobs:
       - run: pip install -e ".[dev]"
       - name: Validate every config and the ablation matrix
         run: make validate-configs
+      - name: Benchmark task files are up to date
+        run: python benchmarks/unit/build_tasks.py --check
       - name: CLI smoke test
         run: |
           gemma-swe --version
           dir=$(gemma-swe experiment init configs/base.yaml --output-dir "$RUNNER_TEMP/exp")
           gemma-swe experiment validate "$dir"
+          gemma-swe run --task benchmarks/unit/tasks.jsonl --task-id minicalc-mean \
+            --config configs/smoke.yaml --output-dir "$RUNNER_TEMP/run"
