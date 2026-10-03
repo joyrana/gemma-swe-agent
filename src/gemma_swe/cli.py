@@ -473,11 +473,148 @@ def swebench_score(exp_path: Path) -> None:
 
 
 @app.command()
+@click.option("--base", type=_existing_file, default="configs/evaluation.yaml", show_default=True)
+@click.option("--matrix", type=_existing_file, default="configs/ablations.yaml", show_default=True)
+@click.option("--only", default=None, help="comma-separated ablation ids, e.g. E0,E1,E8")
+@_set_option
+@click.option(
+    "--output-dir",
+    type=click.Path(path_type=Path),
+    default=Path("experiments/ablations"),
+    show_default=True,
+)
+def ablate(
+    base: Path, matrix: Path, only: str | None, overrides: tuple[str, ...], output_dir: Path
+) -> None:
+    """Run the ablation matrix and write paired comparison tables."""
+    from gemma_swe.evaluation.ablation import run_ablations
+    from gemma_swe.reporting.comparison import compare_all, write_reports
+
+    ids = [x.strip() for x in only.split(",")] if only else None
+    try:
+        runs, blocked, m = run_ablations(
+            base,
+            matrix,
+            output_dir=output_dir,
+            only=ids,
+            overrides=list(overrides),
+            progress=click.echo,
+        )
+    except ConfigError as e:
+        _fail(str(e))
+    cfg = _load(base, overrides)
+    comps = compare_all(m, runs, resamples=cfg.evaluation.bootstrap_resamples)
+    note = _tier_note(cfg)
+    report = write_reports(output_dir / "reports", m, runs, blocked, comps, tier_note=note)
+    click.echo(f"\nreport: {report}")
+    click.echo(report.read_text())
+
+
+def _tier_note(cfg: Config) -> str:
+    if cfg.experiment.tier.value in ("smoke", "development"):
+        return (
+            f"> **Tier: {cfg.experiment.tier.value}.** These runs validate the pipeline / guide "
+            "development. They are not research results and must not be reported as such."
+            + (
+                " The mock provider ignores adapters, so E2–E8 differ only in agent structure."
+                if cfg.model.provider == "mock"
+                else ""
+            )
+        )
+    return (
+        f"> Tier: {cfg.experiment.tier.value}. Model `{cfg.model.name}` @ `{cfg.model.revision}`."
+    )
+
+
+@app.command()
 @click.option("--experiment", "exp_path", type=click.Path(path_type=Path), required=True)
+@click.option(
+    "--tasks",
+    "task_path",
+    type=_existing_file,
+    default=None,
+    help="task file with hidden data (default: from the experiment's config)",
+)
 @click.pass_context
-def analyze(ctx: click.Context, exp_path: Path) -> None:
-    """Analyze an experiment. (Phase 9 — currently validates its artifacts only.)"""
+def analyze(ctx: click.Context, exp_path: Path, task_path: Path | None) -> None:
+    """Validate an experiment's artefacts and categorise every failure."""
+    from gemma_swe.config import load_config
+    from gemma_swe.environment.task import load_tasks
+    from gemma_swe.evaluation.benchmark import BenchmarkError, load_benchmark
+    from gemma_swe.evaluation.error_analysis import analyze_experiment, write_error_report
+
     ctx.invoke(experiment_validate, path=exp_path)
+    if not (exp_path / "results.jsonl").exists():
+        click.echo("no results.jsonl yet: nothing to analyse")
+        return
+    try:
+        if task_path:
+            tasks = load_tasks(task_path)
+        else:
+            tasks = load_benchmark(load_config(exp_path / "config.yaml")).all_tasks()
+    except BenchmarkError as e:
+        _fail(f"cannot load the experiment's tasks ({e}); pass --tasks")
+    report = analyze_experiment(exp_path, {t.task_id: t for t in tasks})
+    path = write_error_report(report, exp_path / "reports")
+    click.echo(path.read_text())
+
+
+@app.group()
+def report() -> None:
+    """Generate research tables, figures and paper sections from artefacts."""
+
+
+@report.command("paper")
+@click.option(
+    "--ablations",
+    "abl_dir",
+    type=click.Path(exists=True, path_type=Path),
+    default=Path("experiments/ablations/reports"),
+    show_default=True,
+    help="reports dir written by `gemma-swe ablate`",
+)
+@click.option("--matrix", type=_existing_file, default="configs/ablations.yaml", show_default=True)
+@click.option(
+    "--paper", "paper_path", type=_existing_file, default="paper/paper.md", show_default=True
+)
+@click.option(
+    "--figures", type=click.Path(path_type=Path), default=Path("paper/figures"), show_default=True
+)
+@click.option("--tasks", "task_paths", type=_existing_file, multiple=True)
+@click.option(
+    "--preview",
+    is_flag=True,
+    help="write paper.preview.md including non-reportable runs (layout check only)",
+)
+def report_paper(
+    abl_dir: Path,
+    matrix: Path,
+    paper_path: Path,
+    figures: Path,
+    task_paths: tuple[Path, ...],
+    preview: bool,
+) -> None:
+    """Fill the paper's generated regions; only research-tier runs are admitted."""
+    from gemma_swe.reporting.paper import populate
+
+    figs = (figures.parent / "figures-preview") if preview else figures
+    upd = populate(
+        paper_path,
+        abl_dir,
+        matrix,
+        preview=preview,
+        figures_dir=figs,
+        task_files=list(task_paths) or None,
+    )
+    click.echo(f"regions updated: {', '.join(upd.regions) or 'none'}")
+    for k, v in upd.included.items():
+        click.echo(f"  included {k}: {v}")
+    for k, v in upd.excluded.items():
+        click.echo(f"  excluded {k}: {v}")
+    if upd.figures:
+        click.echo("figures: " + ", ".join(upd.figures))
+    if not upd.included:
+        click.secho("no reportable runs: the paper keeps [RESULT_PENDING]", fg="yellow")
 
 
 @app.group()
