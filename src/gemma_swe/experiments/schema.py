@@ -111,6 +111,9 @@ class MetricValue(_Strict):
     value: float | None = None
     n: int | None = Field(default=None, ge=0, description="number of tasks / samples")
     source: str | None = Field(default=None, description="artifact the value was computed from")
+    ci_low: float | None = None
+    ci_high: float | None = None
+    ci_method: str | None = None  # e.g. "wilson95", "bootstrap95"
 
     @model_validator(mode="after")
     def _consistent(self) -> Self:
@@ -125,10 +128,32 @@ class MetricValue(_Strict):
     def pending(cls) -> MetricValue:
         return cls(status=MetricStatus.PENDING)
 
-    def render(self, fmt: str = "{:.3f}") -> str:
+    def render(self, fmt: str = "{:.3f}", *, with_ci: bool = False) -> str:
         if self.status is MetricStatus.PENDING or self.value is None:
             return RESULT_PENDING
-        return fmt.format(self.value)
+        text = fmt.format(self.value)
+        if with_ci and self.ci_low is not None and self.ci_high is not None:
+            text += f" [{fmt.format(self.ci_low)}, {fmt.format(self.ci_high)}]"
+        return text
+
+    @classmethod
+    def observed(
+        cls,
+        value: float,
+        n: int,
+        source: str,
+        ci: tuple[float, float] | None = None,
+        ci_method: str | None = None,
+    ) -> MetricValue:
+        return cls(
+            status=MetricStatus.OBSERVED,
+            value=value,
+            n=n,
+            source=source,
+            ci_low=ci[0] if ci else None,
+            ci_high=ci[1] if ci else None,
+            ci_method=ci_method if ci else None,
+        )
 
 
 class MetricsRecord(_Strict):

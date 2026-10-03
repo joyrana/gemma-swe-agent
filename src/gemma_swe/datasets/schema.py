@@ -56,7 +56,7 @@ class Task(_Record):
     language: str = "python"
     framework: str | None = None
     difficulty: Literal["easy", "medium", "hard", "unknown"] = "unknown"
-    test_framework: Literal["pytest", "unittest"] = "pytest"
+    test_framework: Literal["pytest", "unittest", "django", "sympy"] = "pytest"
     test_command: tuple[str, ...] = ("python", "-m", "pytest", "-rA", "-q")
     build_command: tuple[str, ...] | None = None
     lint_command: tuple[str, ...] | None = None
