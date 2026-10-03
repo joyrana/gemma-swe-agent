@@ -128,6 +128,25 @@ def experiment_init(path: Path, overrides: tuple[str, ...], output_dir: Path | N
     click.echo(str(layout.root))
 
 
+@experiment.command("list")
+@click.option("--dir", "exp_dir", type=click.Path(path_type=Path), default=Path("experiments"))
+def experiment_list(exp_dir: Path) -> None:
+    """Show the experiment registry (latest status per experiment, failures included)."""
+    from gemma_swe.experiments.registry import ExperimentRegistry
+
+    entries = ExperimentRegistry(exp_dir / "registry.jsonl").latest()
+    if not entries:
+        click.echo("no experiments recorded")
+        return
+    for e in sorted(entries.values(), key=lambda e: e.timestamp):
+        rate = e.headline.get("issue_resolution_rate")
+        status = "interrupted?" if e.status == "started" else e.status
+        click.echo(
+            f"{e.timestamp:%Y-%m-%d %H:%M}  {status:<12} {e.tier:<12} {e.experiment_id:<40} "
+            f"resolved={'—' if rate is None else f'{rate:.1%}'}"
+        )
+
+
 @experiment.command("validate")
 @click.argument("path", type=click.Path(path_type=Path))
 def experiment_validate(path: Path) -> None:
@@ -228,10 +247,125 @@ def collect(dataset: str, split: str) -> None:
 
 
 @app.command()
-@click.option("--config", "config_path", type=click.Path(path_type=Path), required=True)
-def evaluate(config_path: Path) -> None:
-    """Evaluate an agent configuration on a benchmark. (Phase 2)"""
-    _not_yet("evaluate", 2)
+@click.option("--config", "config_path", type=_existing_file, required=True)
+@_set_option
+@click.option("--output-dir", type=click.Path(path_type=Path), default=None)
+@click.option("--quiet", is_flag=True)
+def evaluate(
+    config_path: Path, overrides: tuple[str, ...], output_dir: Path | None, quiet: bool
+) -> None:
+    """Run the agent on a benchmark and score every patch with hidden tests."""
+    import sys
+
+    from gemma_swe.evaluation.benchmark import BenchmarkError
+    from gemma_swe.experiments.runner import EvaluationRunner
+
+    cfg = _load(config_path, overrides)
+    try:
+        runner = EvaluationRunner(
+            cfg, output_dir=output_dir, command=sys.argv, progress=None if quiet else click.echo
+        )
+        out = runner.run()
+    except (BenchmarkError, ValueError) as e:
+        _fail(str(e))
+    click.echo(f"\nresults: {out.layout.root}")
+    click.echo((out.layout.subdir("reports") / "summary.md").read_text().split("## Efficiency")[0])
+    if out.pending_command:
+        click.secho(
+            "correctness metrics are PENDING: run the official harness (see "
+            "reports/score_command.sh), then `gemma-swe swebench score`.",
+            fg="yellow",
+        )
+
+
+@app.group()
+def benchmark() -> None:
+    """Benchmark hygiene."""
+
+
+@benchmark.command("validate")
+@click.option("--config", "config_path", type=_existing_file, required=True)
+@_set_option
+def benchmark_validate(config_path: Path, overrides: tuple[str, ...]) -> None:
+    """Check every task: gold patch resolves it, F2P fails without it, no flaky tests."""
+    from gemma_swe.evaluation.benchmark import load_benchmark
+    from gemma_swe.evaluation.evaluator import validate_task
+
+    cfg = _load(config_path, overrides)
+    bench = load_benchmark(cfg)
+    bad = 0
+    for task in bench.tasks(cfg):
+        v = validate_task(
+            task,
+            cfg,
+            workspaces_dir=Path(cfg.sandbox.workspace_root) / "validate",
+            source_base=bench.source_base,
+            reruns=cfg.evaluation.flaky_reruns,
+        )
+        click.echo(
+            f"{'OK ' if v.valid else 'BAD'} {task.task_id}"
+            + ("" if v.valid else "  " + "; ".join(v.problems))
+        )
+        bad += not v.valid
+    if bad:
+        _fail(f"{bad} invalid task(s)")
+
+
+@app.group()
+def stats() -> None:
+    """Statistical planning."""
+
+
+@stats.command("power")
+@click.option("--n", "n_tasks", type=int, required=True, help="number of paired tasks")
+@click.option(
+    "--discordance",
+    type=float,
+    default=0.2,
+    show_default=True,
+    help="expected fraction of tasks whose outcome differs between systems",
+)
+@click.option("--alpha", type=float, default=0.05, show_default=True)
+@click.option("--power", "power_", type=float, default=0.8, show_default=True)
+def stats_power(n_tasks: int, discordance: float, alpha: float, power_: float) -> None:
+    """Minimum detectable difference in resolution rate (McNemar) for N tasks."""
+    from gemma_swe.evaluation.stats import mcnemar_mde
+
+    mde = mcnemar_mde(n_tasks, discordance, alpha, power_)
+    if mde == float("inf"):
+        click.echo(f"n={n_tasks}: no effect ≤ {discordance:.0%} is detectable at this power")
+    else:
+        click.echo(
+            f"n={n_tasks}: minimum detectable difference = {100 * mde:.1f} percentage "
+            f"points (α={alpha}, power={power_}, discordance={discordance})"
+        )
+
+
+@app.group()
+def swebench() -> None:
+    """SWE-bench scoring with the official harness."""
+
+
+@swebench.command("score")
+@click.option(
+    "--experiment", "exp_path", type=click.Path(exists=True, path_type=Path), required=True
+)
+def swebench_score(exp_path: Path) -> None:
+    """Merge official harness reports into an experiment and recompute metrics."""
+    from gemma_swe.config import load_config
+    from gemma_swe.experiments.artifacts import ExperimentLayout
+    from gemma_swe.experiments.runner import finalize_metrics, merge_harness_results
+
+    layout = ExperimentLayout(exp_path)
+    cfg = load_config(layout.config)
+    n = merge_harness_results(layout, f"gemma-swe/{layout.root.name}", layout.root.name)
+    if not n:
+        _fail(
+            "no harness reports found under the experiment's logs/ — run the harness first "
+            "(reports/score_command.sh)"
+        )
+    finalize_metrics(layout, cfg)
+    click.echo(f"merged {n} harness verdicts; metrics updated in {layout.metrics}")
 
 
 @app.command()

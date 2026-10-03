@@ -88,7 +88,6 @@ def test_validate_rejects_non_experiment(runner: CliRunner, tmp_path: Path) -> N
     "argv",
     [
         ["collect", "--dataset", "swebench"],
-        ["evaluate", "--config", "c.yaml"],
         ["train", "sft", "--config", "c.yaml"],
         ["train", "preference", "--config", "c.yaml"],
         ["train", "rl", "--config", "c.yaml"],
