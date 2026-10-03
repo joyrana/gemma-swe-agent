@@ -36,8 +36,10 @@ train = [
   "bitsandbytes>=0.44; platform_system == 'Linux'",
 ]
 tracking = ["mlflow>=2.16"]
+report = ["matplotlib>=3.8"]
 sandbox = ["docker>=7.1"]
 dev = [
+  "matplotlib>=3.8",
   "pytest>=8.0",
   "pytest-cov>=5.0",
   "ruff>=0.6",
@@ -85,6 +87,6 @@ plugins = ["pydantic.mypy"]
 files = ["src/gemma_swe"]
 
 [[tool.mypy.overrides]]
-module = ["torch.*", "transformers.*", "peft.*", "trl.*", "docker.*", "mlflow.*", "datasets", "datasets.*", "swebench.*"]
+module = ["torch.*", "transformers.*", "peft.*", "trl.*", "docker.*", "mlflow.*", "datasets", "datasets.*", "swebench.*", "matplotlib.*", "numpy.*"]
 ignore_missing_imports = true
 follow_imports = "skip"

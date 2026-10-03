@@ -47,3 +47,5 @@ checkpoints/
 .DS_Store
 .idea/
 .vscode/
+paper/paper.preview.md
+paper/figures-preview/

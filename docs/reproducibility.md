@@ -51,8 +51,22 @@ git checkout <metadata.git.commit>
 make install            # plus `make install-train` for GPU stages
 gemma-swe config validate experiments/<id>/config.yaml   # must print the same <id>
 # then the phase-specific command, e.g. (Phase 2+):
-gemma-swe evaluate --config experiments/<id>/config.yaml
+gemma-swe evaluate --config experiments/<id>/config.yaml   # or train sft / preference / rl
 ```
+
+## Registry, resume and failures
+
+`experiments/registry.jsonl` is append-only: every run records `started` and then
+`completed`, `failed` (with the error) or `interrupted`. `gemma-swe experiment list` shows the
+latest status per experiment — a run stuck at `started` shows as `interrupted?`. Evaluation is
+resumable: re-running the same config skips task/samples already in `results.jsonl`; crashed
+tasks are recorded with `crashed=true` and stay in the denominator.
+
+## Datasets and adapters
+
+Datasets carry SHA-256 manifests (`gemma-swe dataset verify`); training verifies them before
+starting. Adapters are exported with `provenance.json` (experiment id, config fingerprint,
+base model + revision, parent adapter, stage).
 
 ## Known sources of non-determinism
 

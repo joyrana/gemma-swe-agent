@@ -14,17 +14,17 @@ concurrency:
 
 jobs:
   lint:
-    runs-on: ubuntu-latest
+    runs-on: ubuntu-24.04
     steps:
       - uses: actions/checkout@v4
       - uses: actions/setup-python@v5
         with: { python-version: "3.12" }
       - run: pip install -e ".[dev]"
-      - run: ruff check src tests benchmarks
-      - run: ruff format --check src tests benchmarks
+      - run: ruff check src tests benchmarks scripts
+      - run: ruff format --check src tests benchmarks scripts
 
   typecheck:
-    runs-on: ubuntu-latest
+    runs-on: ubuntu-24.04
     steps:
       - uses: actions/checkout@v4
       - uses: actions/setup-python@v5
@@ -33,7 +33,7 @@ jobs:
       - run: mypy
 
   test:
-    runs-on: ubuntu-latest
+    runs-on: ubuntu-24.04
     strategy:
       matrix:
         python-version: ["3.11", "3.12", "3.13"]
@@ -49,7 +49,7 @@ jobs:
 
   sandbox-docker:
     # GitHub-hosted runners ship a Docker daemon: exercise the real isolation flags.
-    runs-on: ubuntu-latest
+    runs-on: ubuntu-24.04
     steps:
       - uses: actions/checkout@v4
       - uses: actions/setup-python@v5
@@ -61,7 +61,7 @@ jobs:
   train-smoke:
     # Real SFT → DPO → GRPO (single- and multi-turn) on a tiny model, CPU only (~minutes).
     # This is the only place the training code executes in CI; research runs are manual.
-    runs-on: ubuntu-latest
+    runs-on: ubuntu-24.04
     timeout-minutes: 45
     steps:
       - uses: actions/checkout@v4
@@ -72,7 +72,7 @@ jobs:
       - run: pytest tests/integration/test_training_smoke.py -m train -v
 
   schema-and-cli:
-    runs-on: ubuntu-latest
+    runs-on: ubuntu-24.04
     steps:
       - uses: actions/checkout@v4
       - uses: actions/setup-python@v5
@@ -89,3 +89,5 @@ jobs:
           gemma-swe experiment validate "$dir"
           gemma-swe run --task benchmarks/unit/tasks.jsonl --task-id minicalc-mean \
             --config configs/smoke.yaml --output-dir "$RUNNER_TEMP/run"
+      - name: End-to-end smoke pipeline (collect → dataset → evaluate → ablate → paper preview)
+        run: make smoke-pipeline OUT="$RUNNER_TEMP/pipeline"
