@@ -1,0 +1,46 @@
+# Python
+__pycache__/
+*.py[cod]
+*.egg-info/
+build/
+dist/
+.venv/
+venv/
+.pytest_cache/
+.mypy_cache/
+.ruff_cache/
+.coverage
+htmlcov/
+
+# Secrets — never commit
+.env
+.env.*
+!.env.example
+*.pem
+*.key
+credentials*.json
+
+# Data & model artifacts (large / possibly licensed). Keep directory skeleton only.
+datasets/raw/*
+datasets/processed/*
+datasets/trajectories/*
+!datasets/**/.gitkeep
+!datasets/**/README.md
+
+# Experiment outputs: commit only small, curated summaries.
+experiments/**/checkpoints/
+experiments/**/logs/
+experiments/**/*.safetensors
+experiments/**/*.bin
+experiments/**/trajectory.jsonl
+mlruns/
+wandb/
+
+# Sandboxes / cloned task repos
+.sandboxes/
+.workspaces/
+
+# OS / editors
+.DS_Store
+.idea/
+.vscode/
