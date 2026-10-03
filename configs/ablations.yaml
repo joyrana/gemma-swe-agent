@@ -1,0 +1,179 @@
+# Ablation matrix (spec §20). Each entry is an override on the evaluation base config
+# (configs/evaluation.yaml). Resolve and inspect with:
+#     gemma-swe config ablations --base configs/evaluation.yaml
+#
+# Tool vocabulary used below (see docs/research_spec.md §4):
+#   "tools"              = repository tools (list/read/search/symbols/git) + edit tools
+#   "execution feedback" = run_tests / run_build / run_linter results fed back to the model
+#
+# Adapter paths are produced by the training stages; an E-run that needs one cannot be
+# executed until that stage has run (`requires_training`).
+schema_version: 1
+experiments:
+  # ---------------------------------------------------------------- main matrix
+  - id: E0
+    description: Base Gemma 4 + simple prompting (issue + retrieved files -> patch, one shot).
+    overrides:
+      agent:
+        mode: prompt_only
+        components: {planning: false, repository_search: false, execution_feedback: false,
+                     repair_loop: false, review: false}
+
+  - id: E1
+    description: Base Gemma 4 + repository tools in an unconstrained loop.
+    hypotheses: [H3]
+    compare_against: E0
+    overrides:
+      agent:
+        mode: unconstrained
+        components: {planning: false, repository_search: true, execution_feedback: false,
+                     repair_loop: false, review: false}
+
+  - id: E2
+    description: SFT adapter + simple prompting.
+    hypotheses: [H1]
+    compare_against: E0
+    requires_training: sft
+    overrides:
+      model: {adapter_path: checkpoints/sft/final}
+      agent:
+        mode: prompt_only
+        components: {planning: false, repository_search: false, execution_feedback: false,
+                     repair_loop: false, review: false}
+
+  - id: E3
+    description: SFT adapter + repository tools.
+    hypotheses: [H1]
+    compare_against: E1
+    requires_training: sft
+    overrides:
+      model: {adapter_path: checkpoints/sft/final}
+      agent:
+        mode: unconstrained
+        components: {planning: false, repository_search: true, execution_feedback: false,
+                     repair_loop: false, review: false}
+
+  - id: E4
+    description: SFT adapter + tools + execution feedback and repair.
+    hypotheses: [H2]
+    compare_against: E3
+    requires_training: sft
+    overrides:
+      model: {adapter_path: checkpoints/sft/final}
+      agent:
+        mode: unconstrained
+        components: {planning: false, repository_search: true, execution_feedback: true,
+                     repair_loop: true, review: false}
+
+  - id: E5
+    description: SFT + preference-optimized adapter, same agent as E4.
+    hypotheses: [H2]
+    compare_against: E4
+    requires_training: preference
+    overrides:
+      model: {adapter_path: checkpoints/preference/final}
+      agent:
+        mode: unconstrained
+        components: {planning: false, repository_search: true, execution_feedback: true,
+                     repair_loop: true, review: false}
+
+  - id: E6
+    description: SFT + RL adapter, same agent as E4.
+    hypotheses: [H2]
+    compare_against: E4
+    requires_training: rl
+    overrides:
+      model: {adapter_path: checkpoints/rl/final}
+      agent:
+        mode: unconstrained
+        components: {planning: false, repository_search: true, execution_feedback: true,
+                     repair_loop: true, review: false}
+
+  - id: E7
+    description: SFT + preference + RL adapter, same agent as E4.
+    hypotheses: [H2]
+    compare_against: E6
+    requires_training: rl
+    overrides:
+      model: {adapter_path: checkpoints/pref_rl/final}
+      agent:
+        mode: unconstrained
+        components: {planning: false, repository_search: true, execution_feedback: true,
+                     repair_loop: true, review: false}
+
+  - id: E8
+    description: Full structured agent (planner/explorer/coder/debugger/reviewer) on E7 weights.
+    hypotheses: [H3, H4]
+    compare_against: E7
+    requires_training: rl
+    overrides:
+      model: {adapter_path: checkpoints/pref_rl/final}
+      agent:
+        mode: structured
+        components: {planning: true, repository_search: true, execution_feedback: true,
+                     repair_loop: true, review: true}
+
+  # ---------------------------------------------------------------- component ablations (vs E8)
+  - id: E8_no_planning
+    description: E8 without the planning stage.
+    hypotheses: [H3]
+    compare_against: E8
+    requires_training: rl
+    overrides:
+      model: {adapter_path: checkpoints/pref_rl/final}
+      agent: {mode: structured, components: {planning: false}}
+
+  - id: E8_no_repository_search
+    description: E8 without repository search tools.
+    hypotheses: [H3]
+    compare_against: E8
+    requires_training: rl
+    overrides:
+      model: {adapter_path: checkpoints/pref_rl/final}
+      agent: {mode: structured, components: {repository_search: false}}
+
+  - id: E8_no_execution_feedback
+    description: E8 without execution feedback (patch is produced blind).
+    hypotheses: [H2, H3]
+    compare_against: E8
+    requires_training: rl
+    overrides:
+      model: {adapter_path: checkpoints/pref_rl/final}
+      agent: {mode: structured, components: {execution_feedback: false, repair_loop: false}}
+
+  - id: E8_no_repair_loop
+    description: E8 with feedback reported but no repair iterations.
+    hypotheses: [H3]
+    compare_against: E8
+    requires_training: rl
+    overrides:
+      model: {adapter_path: checkpoints/pref_rl/final}
+      agent: {mode: structured, components: {repair_loop: false}, max_repairs: 0}
+
+  # ---------------------------------------------------------------- reward ablations (vs E6)
+  # These need a separate RL run with the modified reward; the eval itself is unchanged.
+  - id: E6_no_reward_efficiency
+    description: RL adapter trained with efficiency weight = 0.
+    hypotheses: [H2]
+    compare_against: E6
+    requires_training: rl
+    overrides:
+      model: {adapter_path: checkpoints/rl_no_efficiency/final}
+      reward: {weights: {efficiency: 0.0}}
+      agent:
+        mode: unconstrained
+        components: {planning: false, repository_search: true, execution_feedback: true,
+                     repair_loop: true, review: false}
+
+  - id: E6_no_patch_minimality
+    description: RL adapter trained with minimality weight = 0.
+    hypotheses: [H2]
+    compare_against: E6
+    requires_training: rl
+    overrides:
+      model: {adapter_path: checkpoints/rl_no_minimality/final}
+      reward: {weights: {minimality: 0.0}}
+      agent:
+        mode: unconstrained
+        components: {planning: false, repository_search: true, execution_feedback: true,
+                     repair_loop: true, review: false}
