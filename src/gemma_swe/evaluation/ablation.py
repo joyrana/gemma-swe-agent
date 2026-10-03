@@ -7,6 +7,7 @@ paper's comparison tables can be generated mechanically and every row answers
 
 from __future__ import annotations
 
+from collections.abc import Callable
 from pathlib import Path
 from typing import Any, Self
 
@@ -21,6 +22,7 @@ from gemma_swe.config import (
     build_config,
     deep_merge,
     load_raw,
+    parse_override,
 )
 
 
@@ -75,10 +77,14 @@ def load_ablations(path: str | Path) -> AblationMatrix:
         raise ConfigError(f"invalid ablation matrix {path}:\n{e}") from e
 
 
-def resolve_ablation(base_config_path: str | Path, spec: AblationSpec) -> Config:
-    """Base config + spec overrides + experiment bookkeeping → validated Config."""
+def resolve_ablation(
+    base_config_path: str | Path, spec: AblationSpec, extra_overrides: list[str] | None = None
+) -> Config:
+    """Base config + spec overrides + CLI overrides + experiment bookkeeping → Config."""
     raw = load_raw(base_config_path)
     raw = deep_merge(raw, spec.overrides)
+    for expr in extra_overrides or []:
+        raw = deep_merge(raw, parse_override(expr))
     bookkeeping = {
         "experiment": {
             "name": spec.id.lower().replace("_", "-"),
@@ -90,3 +96,53 @@ def resolve_ablation(base_config_path: str | Path, spec: AblationSpec) -> Config
     }
     raw = deep_merge(raw, bookkeeping)
     return build_config(raw, source=f"{base_config_path} + ablation {spec.id}")
+
+
+# ----------------------------------------------------------------------------- running
+
+
+def missing_requirement(spec: AblationSpec, cfg: Config) -> str | None:
+    """Why this ablation cannot run yet (missing trained adapter), or None."""
+    if spec.requires_training is TrainingStage.NONE:
+        return None
+    if cfg.model.provider == "mock":
+        return None  # smoke runs: the mock ignores adapters (noted in the report)
+    path = cfg.model.adapter_path
+    if not path or not Path(path).exists():
+        return (
+            f"blocked: needs a {spec.requires_training.value} adapter at {path} "
+            f"(run `gemma-swe train {spec.requires_training.value}` first)"
+        )
+    return None
+
+
+def run_ablations(
+    base_config_path: Path,
+    matrix_path: Path,
+    *,
+    output_dir: Path,
+    only: list[str] | None = None,
+    overrides: list[str] | None = None,
+    progress: Callable[[str], None] | None = None,
+) -> tuple[dict[str, Path], dict[str, str], AblationMatrix]:
+    """Run every (selected) ablation as its own experiment. Returns (runs, blocked, matrix)."""
+    from gemma_swe.experiments.runner import EvaluationRunner
+
+    say = progress or (lambda _m: None)
+    matrix = load_ablations(matrix_path)
+    selected = [s for s in matrix.experiments if not only or s.id in only]
+    runs: dict[str, Path] = {}
+    blocked: dict[str, str] = {}
+    for spec in selected:
+        cfg = resolve_ablation(base_config_path, spec, overrides)
+        reason = missing_requirement(spec, cfg)
+        if reason:
+            blocked[spec.id] = reason
+            say(f"{spec.id}: {reason}")
+            continue
+        say(f"{spec.id}: running ({spec.description})")
+        out = EvaluationRunner(
+            cfg, output_dir=output_dir, command=["gemma-swe", "ablate", spec.id], progress=say
+        ).run()
+        runs[spec.id] = out.layout.root
+    return runs, blocked, matrix
