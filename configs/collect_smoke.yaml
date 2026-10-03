@@ -1,0 +1,19 @@
+# Smoke trajectory collection on the TRAINING fixture suite (benchmarks/train), several
+# scripted samples per task so preference/RL pipelines have contrasting rollouts.
+extends: smoke.yaml
+
+experiment:
+  name: collect-smoke
+  description: Scripted rollouts on training fixtures for dataset-pipeline smoke tests.
+
+model:
+  mock_script: benchmarks/train/mock_scripts.json
+
+dataset:
+  name: train-fixtures
+  root: benchmarks/train
+
+evaluation:
+  benchmark: internal
+  tasks_path: benchmarks/train/tasks.jsonl
+  num_samples: 3

@@ -68,7 +68,7 @@ jobs:
       - name: Validate every config and the ablation matrix
         run: make validate-configs
       - name: Benchmark task files are up to date
-        run: python benchmarks/unit/build_tasks.py --check
+        run: python benchmarks/build_tasks.py --check
       - name: CLI smoke test
         run: |
           gemma-swe --version

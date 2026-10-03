@@ -47,10 +47,13 @@ class MockProvider(ModelProvider):
     def info(self) -> ProviderInfo:
         return ProviderInfo(provider="mock", name=self._name)
 
-    def begin_task(self, task_id: str, *, mode: str = "") -> None:
-        """Script lookup order: "<mode>:<task_id>", then "<task_id>", then the default."""
-        script = self._scripts.get(f"{mode}:{task_id}", self._scripts.get(task_id))
-        self._queue = list(script if script is not None else self._default)
+    def begin_task(self, task_id: str, *, mode: str = "", sample: int = 0) -> None:
+        """Lookup order: "<mode>:<task_id>#<sample>", "<mode>:<task_id>", "<task_id>", default."""
+        for key in (f"{mode}:{task_id}#{sample}", f"{mode}:{task_id}", task_id):
+            if key in self._scripts:
+                self._queue = list(self._scripts[key])
+                return
+        self._queue = list(self._default)
 
     def generate(
         self,

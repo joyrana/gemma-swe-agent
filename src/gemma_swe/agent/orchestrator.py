@@ -82,7 +82,7 @@ class Orchestrator:
     def run(self) -> AgentResult:
         task = self.ctx.task
         state = AgentState(task=task, mode=self.cfg.mode, issue=task.issue)
-        self.provider.begin_task(task.task_id, mode=self.cfg.mode)
+        self.provider.begin_task(task.task_id, mode=self.cfg.mode, sample=self.sample_index)
         self.log.emit(
             EventType.TASK_STARTED,
             task_id=task.task_id,
