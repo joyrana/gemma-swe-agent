@@ -14,6 +14,14 @@ dataset:
   version: dev
   subset_size: 20
 
+sandbox:
+  # Official per-instance SWE-bench images; the agent's diff is synced into /testbed.
+  image: "swebench/sweb.eval.x86_64.{instance_key}:latest"
+  sync: patch
+  container_workdir: /testbed
+  read_only_rootfs: false   # images write caches inside /testbed and the conda env
+  command_timeout_s: 900
+
 evaluation:
   benchmark: swebench
   split: validation      # maps to SWE-bench "dev"; "test" maps to SWE-bench "test"

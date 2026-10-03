@@ -29,3 +29,5 @@ dataset:
 evaluation:
   benchmark: unit
   split: validation
+  tasks_path: benchmarks/unit/tasks.jsonl
+  bootstrap_resamples: 2000

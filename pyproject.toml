@@ -74,6 +74,9 @@ ignore = [
   "SIM905",  # str.split() for word lists is more readable than long literals
 ]
 
+[tool.ruff.lint.per-file-ignores]
+"tests/**" = ["E501"]  # realistic diff/instance fixtures are long single lines
+
 [tool.mypy]
 python_version = "3.11"
 strict = true
