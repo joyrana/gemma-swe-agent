@@ -354,8 +354,8 @@ adapters carry hashes and provenance. See [`docs/reproducibility.md`](docs/repro
 | Analyse failures | `gemma-swe analyze --experiment <dir>` |
 | Fill the paper | `gemma-swe report paper` |
 | Plan sample size | `gemma-swe stats power --n 300` |
-| Inspect configs | `gemma-swe config show|validate|ablations` |
-| Experiment registry | `gemma-swe experiment list|init|validate` |
+| Inspect configs | `gemma-swe config show` · `validate` · `ablations` |
+| Experiment registry | `gemma-swe experiment list` · `init` · `validate` |
 
 Any config key can be overridden with `--set key.path=value`.
 
