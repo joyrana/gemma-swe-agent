@@ -58,7 +58,7 @@ class ModelProvider(ABC):
         """Cheap estimate; real providers override with their tokenizer."""
         return max(1, len(text) // 4)
 
-    def begin_task(self, task_id: str, *, mode: str = "") -> None:  # noqa: B027 - optional hook
+    def begin_task(self, task_id: str, *, mode: str = "", sample: int = 0) -> None:  # noqa: B027
         """Called before each task; scripted providers use it to select a script."""
 
     def close(self) -> None:  # noqa: B027 - optional hook

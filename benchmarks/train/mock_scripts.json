@@ -1,0 +1,57 @@
+{
+ "structured:strutils-camel#0": [
+  "Locate snake_to_camel.\n<action>{\"tool\": \"find_symbol\", \"args\": {\"name\": \"snake_to_camel\"}}</action>",
+  "<action>{\"tool\": \"read_file\", \"args\": {\"path\": \"strutils/case.py\"}}</action>",
+  "<action>{\"tool\": \"submit_plan\", \"args\": {\"plan\": {\"summary\": \"first word must stay lowercase\", \"root_cause\": \"first word must stay lowercase\", \"files_to_change\": [\"strutils/case.py\"], \"steps\": [\"fix it\"]}}}</action>",
+  "<action>{\"tool\": \"edit_file\", \"args\": {\"path\": \"strutils/case.py\", \"old_str\": \"return \\\"\\\".join(p.capitalize() for p in parts)\", \"new_str\": \"return parts[0] + \\\"\\\".join(p.capitalize() for p in parts[1:])\"}}</action>",
+  "<action>{\"tool\": \"done_editing\", \"args\": {\"summary\": \"keep first part lowercase\"}}</action>"
+ ],
+ "structured:strutils-camel#1": [
+  "<action>{\"tool\": \"get_repository_structure\", \"args\": {}}</action>",
+  "<action>{\"tool\": \"list_files\", \"args\": {\"pattern\": \"*.py\"}}</action>",
+  "<action>{\"tool\": \"search_code\", \"args\": {\"query\": \"capitalize\"}}</action>",
+  "<action>{\"tool\": \"read_file\", \"args\": {\"path\": \"strutils/__init__.py\"}}</action>",
+  "<action>{\"tool\": \"read_file\", \"args\": {\"path\": \"strutils/case.py\"}}</action>",
+  "<action>{\"tool\": \"read_file\", \"args\": {\"path\": \"tests/test_case.py\"}}</action>",
+  "<action>{\"tool\": \"submit_plan\", \"args\": {\"plan\": {\"summary\": \"first word must stay lowercase\", \"root_cause\": \"first word must stay lowercase\", \"files_to_change\": [\"strutils/case.py\"], \"steps\": [\"fix it\"]}}}</action>",
+  "<action>{\"tool\": \"edit_file\", \"args\": {\"path\": \"strutils/case.py\", \"old_str\": \"return \\\"\\\".join(p.capitalize() for p in parts)\", \"new_str\": \"return parts[0] + \\\"\\\".join(p.capitalize() for p in parts[1:])\"}}</action>",
+  "<action>{\"tool\": \"done_editing\", \"args\": {\"summary\": \"keep first part lowercase\"}}</action>"
+ ],
+ "structured:strutils-camel#2": [
+  "<action>{\"tool\": \"read_file\", \"args\": {\"path\": \"strutils/case.py\"}}</action>",
+  "<action>{\"tool\": \"submit_plan\", \"args\": {\"plan\": {\"summary\": \"lowercase everything\", \"root_cause\": \"lowercase everything\", \"files_to_change\": [\"strutils/case.py\"], \"steps\": [\"fix it\"]}}}</action>",
+  "<action>{\"tool\": \"edit_file\", \"args\": {\"path\": \"strutils/case.py\", \"old_str\": \"return \\\"\\\".join(p.capitalize() for p in parts)\", \"new_str\": \"return \\\"\\\".join(parts).lower()\"}}</action>",
+  "<action>{\"tool\": \"done_editing\", \"args\": {\"summary\": \"lowercased\"}}</action>"
+ ],
+ "structured:strutils-pad#0": [
+  "<action>{\"tool\": \"read_file\", \"args\": {\"path\": \"strutils/pad.py\"}}</action>",
+  "<action>{\"tool\": \"submit_plan\", \"args\": {\"plan\": {\"summary\": \"fill appended instead of prepended\", \"root_cause\": \"fill appended instead of prepended\", \"files_to_change\": [\"strutils/pad.py\"], \"steps\": [\"fix it\"]}}}</action>",
+  "<action>{\"tool\": \"edit_file\", \"args\": {\"path\": \"strutils/pad.py\", \"old_str\": \"return text + fill * max(0, width - len(text))\", \"new_str\": \"return fill * max(0, width - len(text)) + text\"}}</action>",
+  "<action>{\"tool\": \"done_editing\", \"args\": {\"summary\": \"prepend fill\"}}</action>"
+ ],
+ "structured:strutils-pad#1": [
+  "<action>{\"tool\": \"read_file\", \"args\": {\"path\": \"strutils/pad.py\"}}</action>",
+  "<action>{\"tool\": \"submit_plan\", \"args\": {\"plan\": {\"summary\": \"fill appended instead of prepended\", \"root_cause\": \"fill appended instead of prepended\", \"files_to_change\": [\"strutils/pad.py\"], \"steps\": [\"fix it\"]}}}</action>",
+  "<action>{\"tool\": \"edit_file\", \"args\": {\"path\": \"strutils/pad.py\", \"old_str\": \"return text + fill * max(0, width - len(text))\", \"new_str\": \"return fill * max(0, width - len(text) + text\"}}</action>",
+  "<action>{\"tool\": \"done_editing\", \"args\": {\"summary\": \"prepend fill\"}}</action>",
+  "<action>{\"tool\": \"edit_file\", \"args\": {\"path\": \"strutils/pad.py\", \"old_str\": \"return fill * max(0, width - len(text) + text\", \"new_str\": \"return fill * max(0, width - len(text)) + text\"}}</action>",
+  "<action>{\"tool\": \"done_editing\", \"args\": {\"summary\": \"fixed parenthesis\"}}</action>"
+ ],
+ "structured:strutils-pad#2": [
+  "<action>{\"tool\": \"read_file\", \"args\": {\"path\": \"tests/test_pad.py\"}}</action>",
+  "<action>{\"tool\": \"submit_plan\", \"args\": {\"plan\": {\"summary\": \"make tests pass\", \"root_cause\": \"make tests pass\", \"files_to_change\": [\"tests/test_pad.py\"], \"steps\": [\"fix it\"]}}}</action>",
+  "<action>{\"tool\": \"edit_file\", \"args\": {\"path\": \"tests/test_pad.py\", \"old_str\": \"        with self.assertRaises(ValueError):\\n            pad_left(\\\"x\\\", 3, \\\"ab\\\")\", \"new_str\": \"        self.assertTrue(True)\"}}</action>",
+  "<action>{\"tool\": \"done_editing\", \"args\": {\"summary\": \"tests pass\"}}</action>"
+ ],
+ "unconstrained:strutils-camel": [
+  "Locate snake_to_camel.\n<action>{\"tool\": \"find_symbol\", \"args\": {\"name\": \"snake_to_camel\"}}</action>",
+  "<action>{\"tool\": \"read_file\", \"args\": {\"path\": \"strutils/case.py\"}}</action>",
+  "<action>{\"tool\": \"edit_file\", \"args\": {\"path\": \"strutils/case.py\", \"old_str\": \"return \\\"\\\".join(p.capitalize() for p in parts)\", \"new_str\": \"return parts[0] + \\\"\\\".join(p.capitalize() for p in parts[1:])\"}}</action>",
+  "<action>{\"tool\": \"finish\", \"args\": {\"summary\": \"fixed\"}}</action>"
+ ],
+ "unconstrained:strutils-pad": [
+  "<action>{\"tool\": \"read_file\", \"args\": {\"path\": \"strutils/pad.py\"}}</action>",
+  "<action>{\"tool\": \"edit_file\", \"args\": {\"path\": \"strutils/pad.py\", \"old_str\": \"return text + fill * max(0, width - len(text))\", \"new_str\": \"return fill * max(0, width - len(text)) + text\"}}</action>",
+  "<action>{\"tool\": \"finish\", \"args\": {\"summary\": \"fixed\"}}</action>"
+ ]
+}
