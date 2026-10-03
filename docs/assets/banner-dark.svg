@@ -1,0 +1,15 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 1280 320" width="1280" height="320" role="img" aria-label="Gemma SWE Agent: post-training Gemma 4 into a repository-level software-engineering agent with execution-guided reinforcement learning">
+  <rect width="1280" height="320" rx="16" fill="#0d1117"/>
+  <g font-family="ui-sans-serif, -apple-system, 'Segoe UI', Inter, Helvetica, Arial, sans-serif">
+    <g transform="translate(72 64)">
+      <rect width="56" height="56" rx="14" fill="#3987e5"/>
+      <path d="M17 22 L9 28 L17 34 M39 22 L47 28 L39 34 M31 18 L25 38" stroke="#ffffff" stroke-width="3.2" fill="none" stroke-linecap="round" stroke-linejoin="round"/>
+    </g>
+    <text x="148" y="104" font-size="46" font-weight="700" fill="#f0f6fc" letter-spacing="-0.5">Gemma SWE Agent</text>
+    <text x="72" y="160" font-size="21" fill="#9da7b3">Post-training Gemma 4 into a repository-level software engineer —</text>
+    <text x="72" y="188" font-size="21" fill="#9da7b3">trajectory SFT, execution-ranked preferences and execution-guided RL, measured by ablation.</text>
+    <rect x="72" y="214" width="86" height="38" rx="19" fill="#16263d"/><text x="115" y="238" text-anchor="middle" font-size="16" font-weight="600" fill="#bdd5f5">Issue</text><text x="172" y="239" text-anchor="middle" font-size="18" fill="#9da7b3">→</text><rect x="184.5" y="214" width="108" height="38" rx="19" fill="#16263d"/><text x="238" y="238" text-anchor="middle" font-size="16" font-weight="600" fill="#bdd5f5">Explore</text><text x="305" y="239" text-anchor="middle" font-size="18" fill="#9da7b3">→</text><rect x="318.0" y="214" width="76" height="38" rx="19" fill="#16263d"/><text x="356" y="238" text-anchor="middle" font-size="16" font-weight="600" fill="#bdd5f5">Plan</text><text x="407" y="239" text-anchor="middle" font-size="18" fill="#9da7b3">→</text><rect x="420.0" y="214" width="76" height="38" rx="19" fill="#16263d"/><text x="458" y="238" text-anchor="middle" font-size="16" font-weight="600" fill="#bdd5f5">Code</text><text x="509" y="239" text-anchor="middle" font-size="18" fill="#9da7b3">→</text><rect x="522.0" y="214" width="76" height="38" rx="19" fill="#3987e5"/><text x="560" y="238" text-anchor="middle" font-size="16" font-weight="600" fill="#ffffff">Test</text><text x="611" y="239" text-anchor="middle" font-size="18" fill="#9da7b3">⇄</text><rect x="624.0" y="214" width="97" height="38" rx="19" fill="#3987e5"/><text x="672" y="238" text-anchor="middle" font-size="16" font-weight="600" fill="#ffffff">Repair</text><text x="734" y="239" text-anchor="middle" font-size="18" fill="#9da7b3">→</text><rect x="747.0" y="214" width="97" height="38" rx="19" fill="#16263d"/><text x="796" y="238" text-anchor="middle" font-size="16" font-weight="600" fill="#bdd5f5">Review</text>
+    <line x1="72" y1="282" x2="1208" y2="282" stroke="#30363d" stroke-width="1"/>
+    <text x="72" y="304" font-size="13" fill="#9da7b3">Sandboxed execution · hidden-test scoring · official SWE-bench harness · pre-registered statistics · humans own architecture &amp; review</text>
+  </g>
+</svg>
