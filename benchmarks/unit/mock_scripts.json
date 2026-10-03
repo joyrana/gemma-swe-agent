@@ -1,0 +1,47 @@
+{
+ "structured:minicalc-mean": [
+  "Find the mean implementation.\n<action>{\"tool\": \"search_code\", \"args\": {\"query\": \"def mean\"}}</action>",
+  "<action>{\"tool\": \"read_file\", \"args\": {\"path\": \"minicalc/stats.py\"}}</action>",
+  "The denominator is wrong.\n<action>{\"tool\": \"submit_plan\", \"args\": {\"plan\": {\"summary\": \"mean divides by n-1 instead of n\", \"root_cause\": \"off-by-one denominator in mean()\", \"files_to_change\": [\"minicalc/stats.py\"], \"steps\": [\"divide by len(xs)\"], \"test_strategy\": \"existing tests + mean([2,4]) == 3\", \"risks\": [], \"requires_human_decision\": []}}}</action>",
+  "<action>{\"tool\": \"edit_file\", \"args\": {\"path\": \"minicalc/stats.py\", \"old_str\": \"return sum(xs) / (len(xs) - 1)\", \"new_str\": \"return sum(xs) / len(xs)\"}}</action>",
+  "<action>{\"tool\": \"done_editing\", \"args\": {\"summary\": \"mean now divides by len(xs)\"}}</action>"
+ ],
+ "unconstrained:minicalc-mean": [
+  "<action>{\"tool\": \"search_code\", \"args\": {\"query\": \"def mean\"}}</action>",
+  "<action>{\"tool\": \"read_file\", \"args\": {\"path\": \"minicalc/stats.py\"}}</action>",
+  "<action>{\"tool\": \"edit_file\", \"args\": {\"path\": \"minicalc/stats.py\", \"old_str\": \"return sum(xs) / (len(xs) - 1)\", \"new_str\": \"return sum(xs) / len(xs)\"}}</action>",
+  "<action>{\"tool\": \"run_tests\", \"args\": {}}</action>",
+  "<action>{\"tool\": \"finish\", \"args\": {\"summary\": \"fixed denominator in mean\"}}</action>"
+ ],
+ "prompt_only:minicalc-mean": [
+  "The mean uses len(xs) - 1.\n<patch>\ndiff --git a/minicalc/stats.py b/minicalc/stats.py\n--- a/minicalc/stats.py\n+++ b/minicalc/stats.py\n@@ -5,7 +5,7 @@\n     \"\"\"Arithmetic mean of a non-empty list.\"\"\"\n     if not xs:\n         raise ValueError(\"mean() of empty list\")\n-    return sum(xs) / (len(xs) - 1)\n+    return sum(xs) / len(xs)\n \n \n def median(xs: list[float]) -> float:\n</patch>"
+ ],
+ "structured:minicalc-slugify": [
+  "I should look at slugify first.",
+  "<action>{\"tool\": \"find_symbol\", \"args\": {\"name\": \"slugify\"}}</action>",
+  "<action>{\"tool\": \"read_file\", \"args\": {\"path\": \"minicalc/text.py\"}}</action>",
+  "<action>{\"tool\": \"submit_plan\", \"args\": {\"plan\": {\"summary\": \"use underscores\", \"files_to_change\": [\"minicalc/text.py\"], \"steps\": [\"change separator\"]}}}</action>",
+  "<action>{\"tool\": \"edit_file\", \"args\": {\"path\": \"minicalc/text.py\", \"old_str\": \"_NON_WORD.sub(\\\"-\\\", text).strip(\\\"-\\\")\", \"new_str\": \"_NON_WORD.sub(\\\"_\\\", text).strip(\\\"_\\\")\"}}</action>",
+  "<action>{\"tool\": \"done_editing\", \"args\": {\"summary\": \"changed separator\"}}</action>"
+ ],
+ "unconstrained:minicalc-slugify": [
+  "<action>{\"tool\": \"read_file\", \"args\": {\"path\": \"minicalc/text.py\"}}</action>",
+  "<action>{\"tool\": \"edit_file\", \"args\": {\"path\": \"minicalc/text.py\", \"old_str\": \"_NON_WORD.sub(\\\"-\\\", text).strip(\\\"-\\\")\", \"new_str\": \"_NON_WORD.sub(\\\"_\\\", text).strip(\\\"_\\\")\"}}</action>",
+  "<action>{\"tool\": \"finish\", \"args\": {\"summary\": \"changed separator\"}}</action>"
+ ],
+ "unconstrained:minicalc-clamp": [
+  "<action>{\"tool\": \"read_file\", \"args\": {\"path\": \"minicalc/ranges.py\"}}</action>",
+  "<action>{\"tool\": \"edit_file\", \"args\": {\"path\": \"minicalc/ranges.py\", \"old_str\": \"return min(lo, max(hi, x))\", \"new_str\": \"return max(lo, min(hi, x)\"}}</action>",
+  "<action>{\"tool\": \"finish\", \"args\": {\"summary\": \"swapped min/max\"}}</action>",
+  "Syntax error: missing parenthesis.\n<action>{\"tool\": \"edit_file\", \"args\": {\"path\": \"minicalc/ranges.py\", \"old_str\": \"return max(lo, min(hi, x)\", \"new_str\": \"return max(lo, min(hi, x))\"}}</action>",
+  "<action>{\"tool\": \"finish\", \"args\": {\"summary\": \"fixed syntax\"}}</action>"
+ ],
+ "structured:minicalc-clamp": [
+  "<action>{\"tool\": \"read_file\", \"args\": {\"path\": \"minicalc/ranges.py\"}}</action>",
+  "<action>{\"tool\": \"submit_plan\", \"args\": {\"plan\": {\"summary\": \"min/max are swapped\", \"files_to_change\": [\"minicalc/ranges.py\"], \"steps\": [\"return max(lo, min(hi, x))\"]}}}</action>",
+  "<action>{\"tool\": \"edit_file\", \"args\": {\"path\": \"minicalc/ranges.py\", \"old_str\": \"return min(lo, max(hi, x))\", \"new_str\": \"return max(lo, min(hi, x)\"}}</action>",
+  "<action>{\"tool\": \"done_editing\", \"args\": {\"summary\": \"swapped\"}}</action>",
+  "<action>{\"tool\": \"edit_file\", \"args\": {\"path\": \"minicalc/ranges.py\", \"old_str\": \"return max(lo, min(hi, x)\", \"new_str\": \"return max(lo, min(hi, x))\"}}</action>",
+  "<action>{\"tool\": \"done_editing\", \"args\": {\"summary\": \"fixed syntax\"}}</action>"
+ ]
+}

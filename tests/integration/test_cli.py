@@ -87,7 +87,6 @@ def test_validate_rejects_non_experiment(runner: CliRunner, tmp_path: Path) -> N
 @pytest.mark.parametrize(
     "argv",
     [
-        ["run", "--task", "t.json"],
         ["collect", "--dataset", "swebench"],
         ["evaluate", "--config", "c.yaml"],
         ["train", "sft", "--config", "c.yaml"],
@@ -100,3 +99,39 @@ def test_future_commands_refuse_honestly(runner: CliRunner, argv: list[str]) -> 
     assert result.exit_code == EXIT_NOT_IMPLEMENTED
     assert "not implemented yet" in result.output
     assert "Nothing was run" in result.output
+
+
+def test_run_single_task(runner: CliRunner, config_dir: Path, tmp_path: Path) -> None:
+    bench = config_dir.parent / "benchmarks" / "unit"
+    result = runner.invoke(
+        app,
+        [
+            "run",
+            "--task",
+            str(bench / "tasks.jsonl"),
+            "--task-id",
+            "minicalc-mean",
+            "--config",
+            str(config_dir / "smoke.yaml"),
+            "--set",
+            f"sandbox.workspace_root={tmp_path / 'ws'}",
+            "--set",
+            f"model.mock_script={bench / 'mock_scripts.json'}",
+            "--output-dir",
+            str(tmp_path / "exp"),
+        ],
+    )
+    assert result.exit_code == 0, result.output
+    assert "minicalc-mean: SUCCESS" in result.output
+    exp = next((tmp_path / "exp").iterdir())
+    assert (exp / "patches" / "minicalc-mean.diff").read_text().startswith("diff --git")
+    assert (exp / "logs" / "minicalc-mean" / "events.jsonl").exists()
+
+
+def test_run_requires_task_id_for_many(runner: CliRunner, config_dir: Path) -> None:
+    bench = config_dir.parent / "benchmarks" / "unit"
+    result = runner.invoke(
+        app,
+        ["run", "--task", str(bench / "tasks.jsonl"), "--config", str(config_dir / "smoke.yaml")],
+    )
+    assert result.exit_code == 1 and "--task-id" in result.output
