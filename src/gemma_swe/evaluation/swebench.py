@@ -46,7 +46,7 @@ _SPECIAL: dict[str, tuple[str, tuple[str, ...]]] = {
     "sympy/sympy": ("sympy", ("bash", "-c", _ACTIVATE + 'bin/test -C --verbose "$@"', "_")),
 }
 # Our split names → SWE-bench dataset splits.
-SPLIT_MAP = {"validation": "dev", "test": "test"}
+SPLIT_MAP = {"train": "train", "validation": "dev", "test": "test"}
 
 
 def _as_list(value: Any) -> tuple[str, ...]:
@@ -90,6 +90,7 @@ class SWEBenchBenchmark(Benchmark):
         self.config = config
         self.name = config.evaluation.swebench_dataset
         self.source_base = None
+        self.split: str | None = None
 
     def _raw(self) -> list[dict[str, Any]]:
         ev = self.config.evaluation
@@ -102,12 +103,16 @@ class SWEBenchBenchmark(Benchmark):
             load_dataset = importlib.import_module("datasets").load_dataset
         except ImportError as e:
             raise BenchmarkError("install `datasets` or set evaluation.tasks_path") from e
-        split = SPLIT_MAP[ev.split]
+        split = SPLIT_MAP[self.split or ev.split]
         return [dict(r) for r in load_dataset(ev.swebench_dataset, split=split)]
 
     def all_tasks(self) -> list[Task]:
-        split = self.config.evaluation.split
+        split = self.split or self.config.evaluation.split
         return [instance_to_task(i, split) for i in self._raw()]
+
+    def tasks(self, config: Config, split: str | None = None) -> list[Task]:
+        self.split = split
+        return super().tasks(config, split)
 
 
 # ----------------------------------------------------------------------------- harness

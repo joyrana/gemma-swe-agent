@@ -100,8 +100,10 @@ class EvaluationRunner:
         command: list[str] | None = None,
         progress: Callable[[str], None] | None = None,
         integrity_check: IntegrityCheck | None = None,
+        split: str | None = None,
     ) -> None:
         self.config = config
+        self.split = split
         self.output_dir = output_dir or Path(config.tracking.output_dir)
         self.provider_factory = provider_factory or (lambda: build_provider(config.model))
         self.benchmark = benchmark or load_benchmark(config)
@@ -209,7 +211,7 @@ class EvaluationRunner:
 
     def _run(self, layout: ExperimentLayout) -> EvaluationOutput:
         cfg = self.config
-        tasks = self.benchmark.tasks(cfg)
+        tasks = self.benchmark.tasks(cfg, self.split)
         (layout.subdir("reports") / "tasks.txt").write_text(
             "\n".join(t.task_id for t in tasks) + "\n"
         )
