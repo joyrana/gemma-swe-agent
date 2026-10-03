@@ -1,0 +1,37 @@
+# Supervised fine-tuning with LoRA/QLoRA (Phase 4). Hypothesis H1.
+extends: development.yaml
+
+experiment:
+  name: sft
+  description: LoRA SFT on agent trajectories (curriculum A-E).
+  hypotheses: [H1]
+
+dataset:
+  name: trajectories
+  version: 0.1.0
+  splits:
+    train: processed/trajectories/train.jsonl
+    validation: processed/trajectories/validation.jsonl
+    test: null           # SFT never reads the test split
+  subset_size: null
+
+training:
+  stage: sft
+  sft_curriculum: [A, B, C, D, E]
+  lora:
+    enabled: true
+    r: 16
+    alpha: 32
+    dropout: 0.05
+    target_modules: [q_proj, k_proj, v_proj, o_proj]
+  optim:
+    learning_rate: 1.0e-4
+    epochs: 1
+    per_device_batch_size: 1
+    gradient_accumulation_steps: 16
+    max_seq_length: 8192
+    precision: bf16
+    gradient_checkpointing: true
+    save_steps: 200
+    eval_steps: 200
+    resume_from_checkpoint: null

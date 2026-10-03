@@ -1,0 +1,22 @@
+# Iteration on a real Gemma 4 model with small subsets. Results are NOT reportable.
+extends: base.yaml
+
+experiment:
+  name: dev
+  description: Development runs on small subsets with a real Gemma 4 checkpoint.
+  tier: development
+
+model:
+  provider: gemma
+  # Smallest instruction-tuned Gemma 4 that is useful for agentic work on one consumer GPU.
+  # Other sizes: google/gemma-4-E2B-it, google/gemma-4-26B-A4B-it, google/gemma-4-31B-it
+  name: google/gemma-4-E4B-it
+  dtype: bfloat16
+  load_in_4bit: true
+
+agent:
+  max_steps: 30
+  wall_clock_timeout_s: 900
+
+dataset:
+  subset_size: 20

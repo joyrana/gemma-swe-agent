@@ -1,0 +1,21 @@
+# Evaluation base for the ablation matrix (configs/ablations.yaml).
+# Uses the validation split during development; switch to `test` only for final runs.
+extends: development.yaml
+
+experiment:
+  name: eval
+  description: Benchmark evaluation.
+
+model:
+  temperature: 0.0       # greedy decoding for deterministic comparisons
+
+dataset:
+  name: swebench-lite
+  version: dev
+  subset_size: 20
+
+evaluation:
+  benchmark: swebench
+  split: validation      # maps to SWE-bench "dev"; "test" maps to SWE-bench "test"
+  swebench_dataset: princeton-nlp/SWE-bench_Lite
+  num_samples: 1
