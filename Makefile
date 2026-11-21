@@ -1,5 +1,6 @@
 .PHONY: help install install-train lint format typecheck test test-unit test-integration \
-	test-train validate-configs benchmarks smoke smoke-pipeline check clean
+	test-train validate-configs benchmarks smoke smoke-pipeline check clean \
+	kaggle-validate kaggle-package notebooks
 
 PY ?= python
 CLI ?= gemma-swe
@@ -18,6 +19,9 @@ help:
 	@echo "test-train         Tiny-model SFT -> DPO -> GRPO smoke training (needs install-train)"
 	@echo "validate-configs   Resolve and validate every config + the ablation matrix"
 	@echo "smoke-pipeline     collect -> dataset -> evaluate -> ablate -> analyze (mock model)"
+	@echo "kaggle-validate    Check competition/submission against the Kaggle competition rules"
+	@echo "kaggle-package     Build build/submission.zip (MODEL=..., ADAPTER=path/to/lora)"
+	@echo "notebooks          Regenerate competition/notebooks/*.ipynb from the .py sources"
 	@echo "check              lint + typecheck + test + validate-configs (run before every commit)"
 
 install:
@@ -74,7 +78,18 @@ smoke-pipeline:
 	$(CLI) report paper --ablations $(OUT)/ablations/reports --preview \
 		--figures $(OUT)/figures --tasks benchmarks/unit/tasks.jsonl
 
-check: lint typecheck test validate-configs benchmarks
+kaggle-validate:
+	$(CLI) kaggle validate competition/submission
+
+kaggle-package:
+	$(CLI) kaggle package competition/submission --output build/submission.zip \
+		$(if $(MODEL),--model $(MODEL)) $(if $(ADAPTER),--adapter $(ADAPTER))
+
+notebooks:
+	$(PY) scripts/build_notebooks.py
+
+check: lint typecheck test validate-configs benchmarks kaggle-validate
+	$(PY) scripts/build_notebooks.py --check
 
 clean:
 	rm -rf .pytest_cache .mypy_cache .ruff_cache build dist *.egg-info .workspaces
