@@ -735,5 +735,146 @@ def dataset_preferences(
         click.echo(f"{k:<32}{v}")
 
 
+# ----------------------------------------------------------------------------- kaggle
+
+
+@app.group()
+def kaggle() -> None:
+    """Kaggle "Gemma 4 Developer Agent" competition: submission, SFT data, packaging."""
+
+
+_dir = click.Path(exists=True, file_okay=False, path_type=Path)
+
+
+@kaggle.command("validate")
+@click.argument("submission_dir", type=_dir, default="competition/submission")
+def kaggle_validate(submission_dir: Path) -> None:
+    """Check a submission directory against the documented competition rules."""
+    from gemma_swe.kaggle.submission import SubmissionError, validate_submission
+
+    try:
+        report = validate_submission(submission_dir)
+    except SubmissionError as e:
+        _fail(f"INVALID: {e}")
+    click.echo("OK\n" + report.summary())
+
+
+@kaggle.command("package")
+@click.argument("submission_dir", type=_dir, default="competition/submission")
+@click.option("--output", type=click.Path(path_type=Path), default="build/submission.zip")
+@click.option("--model", default=None, help="Override the base model of every agent.")
+@click.option("--adapter", "adapter_dir", type=_dir, default=None, help="PEFT LoRA directory.")
+@click.option("--adapter-name", default="main_lora", show_default=True)
+def kaggle_package(
+    submission_dir: Path,
+    output: Path,
+    model: str | None,
+    adapter_dir: Path | None,
+    adapter_name: str,
+) -> None:
+    """Build (model / adapter overrides), validate and zip a submission."""
+    from gemma_swe.kaggle.submission import (
+        SubmissionError,
+        build_submission,
+        package_submission,
+    )
+
+    staged = output.parent / (output.stem + "_dir")
+    try:
+        report = build_submission(
+            submission_dir, staged, model=model, adapter_dir=adapter_dir, adapter_name=adapter_name
+        )
+        package_submission(staged, output)
+    except SubmissionError as e:
+        _fail(f"INVALID: {e}")
+    click.echo(report.summary())
+    click.echo(f"wrote {output}")
+
+
+@kaggle.command("synth")
+@click.option("--tasks", "tasks_path", type=_existing_file, required=True)
+@click.option("--snapshots", "snapshots_dir", type=_dir, required=True)
+@click.option(
+    "--submission",
+    "submission_dir",
+    type=_dir,
+    default="competition/submission",
+    show_default=True,
+    help="Its prompts/system.md and eval_config.yaml shape the conversations.",
+)
+@click.option("--output", type=click.Path(path_type=Path), required=True)
+@click.option("--holdout", type=float, default=0.15, show_default=True)
+def kaggle_synth(
+    tasks_path: Path, snapshots_dir: Path, submission_dir: Path, output: Path, holdout: float
+) -> None:
+    """Turn reference patches into tool-calling SFT conversations (train/val JSONL)."""
+    import json
+
+    from gemma_swe.kaggle.submission import load_eval_config
+    from gemma_swe.kaggle.synth import synthesize_all
+    from gemma_swe.kaggle.tasks import KaggleTask, Snapshot, holdout_split, load_tasks
+
+    system = (submission_dir / "prompts" / "system.md").read_text(encoding="utf-8")
+    budget = load_eval_config(submission_dir)
+    train, val = holdout_split(load_tasks(tasks_path), holdout)
+
+    def snap(t: KaggleTask) -> Snapshot:
+        return Snapshot.from_tgz(snapshots_dir / f"{t.instance_id}.tgz")
+
+    output.mkdir(parents=True, exist_ok=True)
+    for split, tasks in (("train", train), ("validation", val)):
+        kept = skipped = 0
+        with (output / f"{split}.jsonl").open("w", encoding="utf-8") as fh:
+            for t, conv, why in synthesize_all(tasks, snap, system, budget=budget):
+                if conv is None:
+                    skipped += 1
+                    click.echo(f"skip {t.instance_id}: {why}", err=True)
+                    continue
+                kept += 1
+                fh.write(json.dumps(conv.to_record()) + "\n")
+        click.echo(f"{split}: {kept} conversations ({skipped} skipped)")
+
+
+@kaggle.command("atif")
+@click.option("--results", "results_dir", type=_dir, required=True)
+@click.option("--tasks", "tasks_path", type=_existing_file, required=True)
+@click.option(
+    "--resolved",
+    "resolved_path",
+    type=_existing_file,
+    required=True,
+    help="Text file with one resolved instance_id per line.",
+)
+@click.option("--output", type=click.Path(path_type=Path), required=True)
+def kaggle_atif(results_dir: Path, tasks_path: Path, resolved_path: Path, output: Path) -> None:
+    """Keep the harness trajectories of resolved tasks as SFT records (rejection sampling)."""
+    import json
+
+    from gemma_swe.kaggle.atif import (
+        atif_to_messages,
+        instance_id_of,
+        iter_atif,
+        valid_tool_conversation,
+    )
+    from gemma_swe.kaggle.tasks import load_tasks
+
+    known = {t.instance_id for t in load_tasks(tasks_path)}
+    resolved = {ln.strip() for ln in resolved_path.read_text().splitlines() if ln.strip()}
+    seen = kept = 0
+    output.parent.mkdir(parents=True, exist_ok=True)
+    with output.open("w", encoding="utf-8") as fh:
+        for path, traj in iter_atif(results_dir):
+            seen += 1
+            iid = instance_id_of(path, traj, known)
+            if iid is None or iid not in resolved:
+                continue
+            msgs = atif_to_messages(traj)
+            if not valid_tool_conversation(msgs):
+                continue
+            kept += 1
+            fh.write(json.dumps({"instance_id": iid, "messages": msgs, "source": "rft"}) + "\n")
+    click.echo(f"trajectories found: {seen}; kept (resolved + submitted): {kept}")
+
+
 if __name__ == "__main__":
     app()
