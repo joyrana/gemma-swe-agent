@@ -89,5 +89,10 @@ jobs:
           gemma-swe experiment validate "$dir"
           gemma-swe run --task benchmarks/unit/tasks.jsonl --task-id minicalc-mean \
             --config configs/smoke.yaml --output-dir "$RUNNER_TEMP/run"
+      - name: Kaggle submission is valid and notebooks are up to date
+        run: |
+          gemma-swe kaggle validate competition/submission
+          gemma-swe kaggle package competition/submission --output "$RUNNER_TEMP/submission.zip"
+          python scripts/build_notebooks.py --check
       - name: End-to-end smoke pipeline (collect → dataset → evaluate → ablate → paper preview)
         run: make smoke-pipeline OUT="$RUNNER_TEMP/pipeline"

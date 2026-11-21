@@ -16,6 +16,7 @@ phase report (PHASE / STATUS / IMPLEMENTED / TESTS / EXPERIMENTS / KNOWN LIMITAT
 | 8 | Ablation runner + paired comparison tables | done (smoke runs only) |
 | 9 | Error analysis | done (rules; hand audit pending real runs) |
 | 10 | Figures, tables, paper population | done; paper stays `[RESULT_PENDING]` |
+| 11 | Kaggle competition entry (submission, SFT synthesis, LoRA, rejection sampling) | implemented; **not yet run on Kaggle** |
 
 ## Next research steps (require GPU / credentials — not executable in this repository's CI)
 
@@ -106,3 +107,21 @@ phase report (PHASE / STATUS / IMPLEMENTED / TESTS / EXPERIMENTS / KNOWN LIMITAT
   failure heatmap); paper population that admits only research-tier runs; `make smoke-pipeline`.
 * **EXPERIMENTS:** smoke ablations (mock) only; correctly excluded from the paper.
 * **KNOWN LIMITATIONS:** all research results pending real runs; H4 needs a human study.
+
+### Phase 11 — Kaggle "Gemma 4 Developer Agent" competition entry · 2026-11-21
+
+* **STATUS:** implemented and tested offline; Kaggle runs pending (deadline 2026-12-02).
+* **IMPLEMENTED:** `competition/submission` (Gemma 4 E4B, nine harness tools, read-only analyzer
+  AgentTool, workflow prompt, 12 h-safe budgets); `gemma_swe.kaggle` — offline validator for the
+  documented submission rules, model/adapter swaps and zip packaging; `tasks.jsonl` / snapshot
+  reader with a deterministic validation split; diff → unique `edit_file` derivation;
+  snapshot-grounded trajectory synthesis; ATIF → SFT conversion; assistant-only chat-template
+  rendering; vLLM-ready LoRA configs; a runtime that mirrors the official starter notebook.
+  Four notebooks (submit + local CV, SFT data, LoRA SFT, rejection sampling); `kaggle` CLI group.
+* **TESTS:** submission rule violations (9 cases), adapter attach/rank, packaging, synthesis
+  faithfulness (edits replay to the reference patch, observations are valid JSON, 150-line
+  reads), patch application fuzzed against `git diff` (3,000 random cases during development,
+  60 in CI), template masking, ATIF mapping, CLI end-to-end, notebook freshness/compilation.
+* **EXPERIMENTS:** none yet. First action: submit the prompt-only baseline, then the LoRA round.
+* **KNOWN LIMITATIONS:** see [`kaggle.md`](kaggle.md#status-and-known-limitations).
+* **NEXT:** run notebooks 02 → 03 → 01 (local CV) → submit; 04 → 03 → resubmit.
