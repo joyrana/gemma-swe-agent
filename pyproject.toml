@@ -87,6 +87,6 @@ plugins = ["pydantic.mypy"]
 files = ["src/gemma_swe"]
 
 [[tool.mypy.overrides]]
-module = ["torch.*", "transformers.*", "peft.*", "trl.*", "docker.*", "mlflow.*", "datasets", "datasets.*", "swebench.*", "matplotlib.*", "numpy.*"]
+module = ["torch", "torch.*", "transformers.*", "swegemma", "swegemma.*", "adk_submission", "adk_submission.*", "google.adk", "google.adk.*", "litellm", "litellm.*", "peft.*", "trl.*", "docker.*", "mlflow.*", "datasets", "datasets.*", "swebench.*", "matplotlib.*", "numpy.*"]
 ignore_missing_imports = true
 follow_imports = "skip"
