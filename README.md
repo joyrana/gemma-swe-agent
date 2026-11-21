@@ -35,6 +35,26 @@
 > reads `[RESULT_PENDING]`, and the tooling refuses to fill it from anything but research-tier
 > runs.
 
+## 🏆 Kaggle: Gemma 4 Developer Agent Competition
+
+The repository's competition entry lives in [`competition/`](competition) and
+[`src/gemma_swe/kaggle/`](src/gemma_swe/kaggle); the full guide is in [`docs/kaggle.md`](docs/kaggle.md).
+
+* **Agent:** a declarative ADK submission on **Gemma 4 E4B** (small-model prize eligible) with all
+  nine harness tools, a read-only code-locator sub-agent, and a workflow prompt targeted at what
+  the hidden tests reward. `make kaggle-validate` checks every documented competition rule
+  offline; `make kaggle-package` writes `build/submission.zip`.
+* **Post-training:** reference patches → snapshot-grounded tool-calling trajectories (SFT) →
+  LoRA on the decompressed QAT weights → rejection sampling with the scorer's own execution reward
+  (expert iteration). Four Kaggle notebooks run each stage on L4 x4 with internet off.
+
+| Notebook | Does |
+|---|---|
+| [`01_submit`](competition/notebooks/01_submit.py) | build + validate + local CV on held-out tasks + `submission.zip` |
+| [`02_build_sft_data`](competition/notebooks/02_build_sft_data.py) | synthesise SFT conversations from reference patches |
+| [`03_train_lora`](competition/notebooks/03_train_lora.py) | LoRA SFT with assistant-only loss |
+| [`04_rejection_sampling`](competition/notebooks/04_rejection_sampling.py) | execution-reward rollouts → `rft.jsonl` |
+
 ## ✨ Why this project
 
 Coding agents are usually evaluated as a whole: *model + prompt + scaffold + tools*. That makes it
@@ -356,6 +376,9 @@ adapters carry hashes and provenance. See [`docs/reproducibility.md`](docs/repro
 | Plan sample size | `gemma-swe stats power --n 300` |
 | Inspect configs | `gemma-swe config show` · `validate` · `ablations` |
 | Experiment registry | `gemma-swe experiment list` · `init` · `validate` |
+| Kaggle: check / zip a submission | `gemma-swe kaggle validate` · `kaggle package [--model …] [--adapter …]` |
+| Kaggle: SFT data from reference patches | `gemma-swe kaggle synth --tasks … --snapshots … --output …` |
+| Kaggle: keep resolved rollouts | `gemma-swe kaggle atif --results … --tasks … --resolved … --output …` |
 
 Any config key can be overridden with `--set key.path=value`.
 
@@ -369,6 +392,7 @@ Any config key can be overridden with `--set key.path=value`.
 ```text
 gemma-swe-agent/
 ├── benchmarks/          # fixture suites: unit (evaluation) and train, generated deterministically
+├── competition/         # Kaggle entry: submission/ (agent.yaml, prompts, budgets) and notebooks/
 ├── configs/             # base · development · smoke · collect · sft · preference · rl · evaluation · ablations
 ├── docs/                # research spec · architecture · agent · evaluation · training · datasets · reproducibility
 ├── paper/               # paper.md with machine-written regions, references.bib, figures/
@@ -382,6 +406,7 @@ gemma-swe-agent/
 │   ├── evaluation/      # evaluator, metrics, statistics, SWE-bench, ablations, error analysis
 │   ├── training/        # integrity, reward, SFT, DPO, RL env, GRPO
 │   ├── experiments/     # provenance, artefacts, registry, runner
+│   ├── kaggle/          # competition: submission validator, patch→trajectory synthesis, LoRA, runtime
 │   └── reporting/       # tables, comparisons, figures, paper
 └── tests/               # unit · integration · evaluation (incl. reward-hacking and sandbox-escape tests)
 ```
@@ -403,6 +428,8 @@ gemma-swe-agent/
 - [x] Dataset pipeline with leakage guards and versioning
 - [x] SFT · DPO · GRPO pipelines (validated on a tiny CPU model)
 - [x] Ablation runner, failure taxonomy, figures, paper population
+- [x] Kaggle competition entry: submission, validator, SFT synthesis, LoRA + rejection-sampling notebooks
+- [ ] Kaggle: prompt-only baseline submission, LoRA round, rejection-sampling round
 - [ ] Development-tier E0/E1 on SWE-bench Lite dev with Gemma 4 (vLLM)
 - [ ] Training tasks from repositories disjoint from evaluation; SFT → E2–E4
 - [ ] DPO and RL runs → E5–E7; reward ablations
