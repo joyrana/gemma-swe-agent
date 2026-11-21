@@ -1,0 +1,7 @@
+# Per-task budgets. The whole run (~120 hidden tasks) must finish within 12 hours including
+# sandbox setup, so the wall-clock cap per task is kept well under 6 minutes.
+evaluation:
+  timeout_seconds: 180
+  max_tool_calls: 45
+  max_time_minutes: 4.5
+  max_turns: 60
