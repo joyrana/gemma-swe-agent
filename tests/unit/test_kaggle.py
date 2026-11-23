@@ -2,6 +2,7 @@ from __future__ import annotations
 
 import io
 import json
+import re
 import subprocess
 import sys
 import zipfile
@@ -428,6 +429,8 @@ def test_edits_match_git_on_random_changes(tmp_path: Path, seed: int) -> None:
     )
     fp = parse_patch(diff)[0]
     assert apply_file_patch(old, fp) == new
+    plain = parse_patch(_as_plain_unified(diff))[0]
+    assert apply_file_patch(old, plain) == new
     try:
         edits = edits_for_file(old, fp)
     except PatchError as exc:  # only acceptable when the file has no unique anchor at all
@@ -447,3 +450,46 @@ def test_notebooks_are_built_and_compile() -> None:
         assert code, nb.name
         for c in code:
             ast.parse("".join(c["source"]))  # no shell magics: Kaggle reruns must be pure Python
+
+
+def _as_plain_unified(git_patch: str) -> str:
+    """The competition's tasks.jsonl format: no ``diff --git``/``index``/mode lines, and new
+    files written as ``--- a/x`` + ``@@ -0,0 ...`` instead of ``--- /dev/null``."""
+    out = []
+    for line in git_patch.splitlines(keepends=True):
+        if line.startswith(("diff --git", "index ", "new file mode", "deleted file mode")):
+            continue
+        if line.startswith("--- /dev/null"):
+            continue
+        out.append(line)
+    # re-insert an "a/" header for new files, as the competition data does
+    text = "".join(out)
+    return re.sub(r"(?m)^\+\+\+ b/(.+)\n(@@ -0,0 )", r"--- a/\1\n+++ b/\1\n\2", text)
+
+
+def test_plain_unified_diffs_like_the_competition_data(
+    fixture: tuple[KaggleTask, Snapshot, Path],
+) -> None:
+    task, snap, _ = fixture
+    plain = _as_plain_unified(task.patch)
+    assert "diff --git" not in plain and "/dev/null" not in plain
+    files = {f.path: f for f in parse_patch(plain)}
+    assert set(files) == {"pkg/core.py", "pkg/extra.py"}
+    assert files["pkg/extra.py"].is_new and not files["pkg/core.py"].is_new
+    before = snap.text("pkg/core.py") or ""
+    git_core = next(f for f in parse_patch(task.patch) if f.path == "pkg/core.py")
+    assert apply_file_patch(before, files["pkg/core.py"]) == apply_file_patch(before, git_core)
+    conv = synthesize(
+        task.model_copy(update={"patch": plain, "test_patch": _as_plain_unified(task.test_patch)}),
+        snap,
+        "S",
+    )
+    names = [m["tool_calls"][0]["function"]["name"] for m in conv.messages if m.get("tool_calls")]
+    assert "write_file" in names and "edit_file" in names and names[-1] == "submit_patch"
+
+
+def test_removed_line_starting_with_dashes_is_not_a_header() -> None:
+    patch = "--- a/x.py\n+++ b/x.py\n@@ -1,3 +1,3 @@\n a\n--- not a header\n+++ also content\n c\n"
+    (fp,) = parse_patch(patch)
+    assert fp.hunks[0].old_lines == ["a", "-- not a header", "c"]
+    assert fp.hunks[0].new_lines == ["a", "++ also content", "c"]

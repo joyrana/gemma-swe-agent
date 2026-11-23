@@ -83,6 +83,14 @@ def snapshot(task):
     return Snapshot.from_tgz(DATA / "snapshots" / f"{task.instance_id}.tgz")
 
 
+_probe = all_tasks[0]
+_snap = snapshot(_probe)
+stamp(
+    f"probe {_probe.instance_id}: snapshot has {len(_snap.files)} files, e.g. "
+    f"{sorted(_snap.files)[:5]}; patch files {_probe.source_files}; tests {_probe.test_files}"
+)
+del _snap
+
 records = {"train": [], "validation": []}
 skipped = {}
 for split, tasks in (("train", train_tasks), ("validation", val_tasks)):
