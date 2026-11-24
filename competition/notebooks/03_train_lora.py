@@ -207,6 +207,7 @@ args = TrainingArguments(
     save_strategy="no",
     report_to=[],
     remove_unused_columns=False,
+    prediction_loss_only=True,  # eval logits are partial (trained positions only)
     group_by_length=True,
     seed=SEED,
 )
