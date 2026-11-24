@@ -160,11 +160,14 @@ class AssistantOnlyTrainer(Trainer):
         # batch size is 1; CPU indices work whichever GPU holds the last layer (device_map="auto")
         keep = (targets != IGNORE_INDEX)[0].nonzero().squeeze(-1).cpu()
         try:
-            out = model(**inputs, logits_to_keep=keep)
+            # a list (not a tensor): accelerate's hooks move tensor kwargs to the first GPU
+            out = model(**inputs, logits_to_keep=keep.tolist())
             logits = out.logits[0]
             if logits.shape[0] != keep.shape[0]:
                 raise TypeError("logits_to_keep ignored")
-        except TypeError:
+        except (TypeError, RuntimeError) as exc:
+            if isinstance(exc, RuntimeError) and "indices" not in str(exc):
+                raise
             out = model(**inputs, output_hidden_states=True, logits_to_keep=1)
             hidden = out.hidden_states[-1][0, keep]
             logits = model.get_output_embeddings()(hidden)
