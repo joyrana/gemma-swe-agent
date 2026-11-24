@@ -19,6 +19,8 @@ import tarfile
 from pathlib import Path
 
 ROOT = Path(__file__).resolve().parents[1]
+# A fixed post-1980 timestamp keeps the bundle reproducible and the unpacked files zippable.
+FIXED_MTIME = 1_767_225_600  # 2026-01-01T00:00:00Z
 INCLUDE = ("src/gemma_swe/__init__.py", "src/gemma_swe/kaggle", "competition/submission")
 
 
@@ -30,7 +32,13 @@ def bundle(notebook: str) -> bytes:
             for p in sorted([ROOT / rel, *(ROOT / rel).rglob("*")]):
                 if p.is_file() and "__pycache__" not in p.parts and p.suffix != ".pyc":
                     info = tf.gettarinfo(str(p), arcname=str(p.relative_to(ROOT)))
-                    info.mtime, info.uid, info.gid, info.uname, info.gname = 0, 0, 0, "", ""
+                    info.mtime, info.uid, info.gid, info.uname, info.gname = (
+                        FIXED_MTIME,
+                        0,
+                        0,
+                        "",
+                        "",
+                    )
                     with p.open("rb") as fh:
                         tf.addfile(info, fh)
     return buf.getvalue()
