@@ -161,14 +161,14 @@ def test_shipped_submission_is_valid() -> None:
     report = validate_submission(SUBMISSION)
     assert report.model == "gemma-4-e4b-it-qat-w4a16-ct"
     assert report.small_model_prize_eligible
-    assert [a.name for a in report.agents] == ["swe_agent", "code_analyzer_agent"]
+    assert [a.name for a in report.agents] == ["swe_agent"]
     assert "submit_patch" in report.agents[0].tools
     assert not report.warnings, report.warnings
 
 
 def test_prompt_only_mentions_declared_tools() -> None:
     text = (SUBMISSION / "prompts" / "system.md").read_text()
-    declared = set(validate_submission(SUBMISSION).agents[0].tools) | {"code_analyzer_agent"}
+    declared = set(validate_submission(SUBMISSION).agents[0].tools)
     for tool in harness.BUILTIN_TOOLS:
         if f"`{tool}`" in text:
             assert tool in declared
@@ -189,10 +189,18 @@ def _copy(tmp_path: Path) -> Path:
         (lambda d: (d / "link.md").symlink_to(d / "agent.yaml"), "symlink"),
         (lambda d: (d / "root_agent.yaml").write_text("name: x\n"), "exactly one root"),
         (
-            lambda d: (d / "sub_agents" / "code_analyzer.yaml").write_text(
-                (d / "sub_agents" / "code_analyzer.yaml")
-                .read_text()
-                .replace("gemma-4-e4b", "gemma-4-e2b")
+            lambda d: (
+                (d / "other.yaml").write_text(
+                    "name: other\nmodel: gemma-4-e2b-it-qat-w4a16-ct\ninstruction: x\n"
+                ),
+                (d / "agent.yaml").write_text(
+                    (d / "agent.yaml")
+                    .read_text()
+                    .replace(
+                        "  - submit_patch\n",
+                        "  - submit_patch\n  - agent_tool:\n      config_path: other.yaml\n",
+                    )
+                ),
             ),
             "one base model",
         ),
@@ -506,3 +514,113 @@ def test_package_tolerates_pre_1980_timestamps(tmp_path: Path) -> None:
     z = package_submission(d, tmp_path / "s.zip")
     with zipfile.ZipFile(z) as zf:
         assert "agent.yaml" in zf.namelist()
+
+
+def test_profiles_build_valid_submissions(tmp_path: Path) -> None:
+    from gemma_swe.kaggle.submission import load_profile
+
+    for name, model, calls in (
+        ("gemma-31b", "gemma-4-31b-it-qat-w4a16-ct", 40),
+        ("gemma-e4b", "gemma-4-e4b-it-qat-w4a16-ct", 50),
+    ):
+        prof = load_profile(REPO_ROOT / "competition" / "profiles" / f"{name}.yaml")
+        rep = build_submission(SUBMISSION, tmp_path / name, profile=prof)
+        assert rep.model == model and rep.eval_config["max_tool_calls"] == calls
+        sampling = (tmp_path / name / "configs" / "sampling.yaml").read_text()
+        assert "include_thoughts: true" in sampling  # thinking summaries off cost ~12 points
+        assert not rep.warnings, rep.warnings
+
+
+def test_render_instruction_matches_adk_placeholders() -> None:
+    tpl = (SUBMISSION / "prompts" / "system.md").read_text()
+    assert "{problem_description}" in tpl and "{hints?}" in tpl
+    out = harness.render_instruction(tpl, "Bug X", "")
+    assert "Bug X" in out and "{" + "hints" not in out and "{problem_description}" not in out
+    assert "Hints:\nuse Y" in harness.render_instruction(tpl, "Bug X", "use Y")
+
+
+EXTERNAL = {
+    "instance_id": "acme__lib-1",
+    "repo": "acme/lib",
+    "issue": "f() should return 2",
+    "n_turns": 3,
+    "messages": [
+        {
+            "role": "assistant",
+            "content": None,
+            "reasoning": "look at f",
+            "tool_calls": [
+                {
+                    "id": "c1",
+                    "type": "function",
+                    "function": {"name": "read_file", "arguments": {"filepath": "lib.py"}},
+                }
+            ],
+        },
+        {"role": "tool", "tool_call_id": "c1", "name": "read_file", "content": '{"status": "ok"}'},
+        {
+            "role": "assistant",
+            "content": None,
+            "reasoning": None,
+            "tool_calls": [
+                {
+                    "id": "c2",
+                    "type": "function",
+                    "function": {"name": "submit_patch", "arguments": {}},
+                }
+            ],
+        },
+        {
+            "role": "tool",
+            "tool_call_id": "c2",
+            "name": "submit_patch",
+            "content": '{"status": "ok"}',
+        },
+        {"role": "assistant", "content": "Submitted the fix.", "reasoning": None},
+    ],
+}
+
+
+class _ThinkTok(_Tok):
+    """Template that renders a ``reasoning_content`` key, like a thinking-aware chat template."""
+
+    def apply_chat_template(self, conversation: Any, **kw: Any) -> str:
+        out = "".join(
+            f"<{m['role']}>{m.get('reasoning_content', '')}|{m.get('content', '')}{_calls(m)}</>"
+            for m in conversation
+        )
+        return out + ("<assistant>" if kw.get("add_generation_prompt") else "")
+
+
+def test_external_trajectories_become_harness_conversations() -> None:
+    from gemma_swe.kaggle.external import (
+        detect_reasoning_key,
+        select,
+        strip_reasoning,
+        to_conversation,
+    )
+
+    tpl = (SUBMISSION / "prompts" / "system.md").read_text()
+    assert detect_reasoning_key(_ThinkTok()) == "reasoning_content"
+    assert detect_reasoning_key(_Tok()) is None
+    msgs = to_conversation(EXTERNAL, tpl, reasoning_key="reasoning_content")
+    assert msgs is not None
+    assert msgs[0]["role"] == "system" and "f() should return 2" in msgs[0]["content"]
+    assert msgs[1]["role"] == "user" and "acme/lib" in msgs[1]["content"]
+    assert msgs[2]["reasoning_content"] == "look at f" and msgs[2]["content"] == ""
+    assert msgs[2]["tool_calls"][0]["function"]["arguments"] == {"filepath": "lib.py"}
+    out = tokenize_conversation(_ThinkTok(), msgs, list(harness.TOOL_SCHEMAS.values()), 10**6)
+    trained = "".join(
+        chr(i)
+        for i, lab in zip(out["input_ids"], out["labels"], strict=True)
+        if lab != IGNORE_INDEX
+    )
+    assert "look at f" in trained and "f() should return 2" not in trained
+    assert all("reasoning_content" not in m for m in strip_reasoning(msgs))
+    bad = {**EXTERNAL, "messages": EXTERNAL["messages"][:2]}  # never submits
+    assert to_conversation(bad, tpl, reasoning_key=None) is None
+    recs = [
+        {**EXTERNAL, "repo": r, "n_turns": n}
+        for r, n in [("a/x", 3), ("encode/httpx", 3), ("b/y", 99)]
+    ]
+    assert [r["repo"] for r in select(recs, 10, exclude_repos=["encode/httpx"])] == ["a/x"]

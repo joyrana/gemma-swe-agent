@@ -183,7 +183,7 @@ def synthesize(
     snap: Snapshot,
     system_prompt: str,
     *,
-    with_graph_tools: bool = True,
+    with_graph_tools: bool = False,
     budget: dict[str, Any] | None = None,
 ) -> Conversation:
     """Build one conversation for ``task``; raise :class:`SynthesisError` if not faithful."""
@@ -199,7 +199,14 @@ def synthesize(
 
     conv = Conversation(task.instance_id)
     b = budget or {}
-    conv.messages.append({"role": "system", "content": system_prompt})
+    conv.messages.append(
+        {
+            "role": "system",
+            "content": harness.render_instruction(
+                system_prompt, task.problem_statement, task.hints_text
+            ),
+        }
+    )
     conv.messages.append(
         {
             "role": "user",

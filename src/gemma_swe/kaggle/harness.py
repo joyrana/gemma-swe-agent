@@ -156,6 +156,19 @@ def normalize_model_name(name: str) -> str:
     return name
 
 
+def render_instruction(template: str, problem_statement: str, hints: str = "") -> str:
+    """Fill ADK session-state placeholders the way the harness does at run time.
+
+    The harness stores ``problem_description`` (and ``hints`` only when non-empty) in session
+    state; ADK substitutes ``{name}`` and ``{name?}`` (optional: empty when missing).
+    """
+    out = template.replace("{problem_description}", problem_statement.strip())
+    out = out.replace("{problem_description?}", problem_statement.strip())
+    h = hints.strip()
+    out = out.replace("{hints?}", f"Hints:\n{h}" if h else "")
+    return out.replace("{hints}", f"Hints:\n{h}" if h else "")
+
+
 def build_task_prompt(
     repo: str,
     problem_statement: str,

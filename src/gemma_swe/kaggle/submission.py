@@ -64,7 +64,10 @@ def load_yaml(path: Path, root: Path, _depth: int = 0, _stack: tuple[Path, ...] 
     rp = path.resolve()
     if rp in _stack:
         raise SubmissionError(f"!include cycle at {path}")
-    data = yaml.load(path.read_text(encoding="utf-8"), Loader=_Loader)
+    try:
+        data = yaml.load(path.read_text(encoding="utf-8"), Loader=_Loader)
+    except yaml.YAMLError as exc:
+        raise SubmissionError(f"{path.name}: invalid YAML: {exc}") from exc
 
     def expand(obj: Any) -> Any:
         if isinstance(obj, Include):
@@ -312,10 +315,13 @@ def validate_submission(root: Path, *, expected_tasks: int = 120) -> SubmissionR
     unused = set(adapters) - {a.adapter for a in agents if a.adapter}
     if unused:
         report.warnings.append(f"adapters never referenced by an agent: {sorted(unused)}")
+    # The cap is a per-task maximum; most tasks finish well before it. Public 31B entries score
+    # with 8 min (~5.5 min average on Kaggle's L4s), so warn only beyond that.
     minutes = float(eval_cfg.get("max_time_minutes", 60.0))
-    if minutes * expected_tasks > 11 * 60:
+    if minutes > 8.0:
         report.warnings.append(
-            f"max_time_minutes={minutes} × ~{expected_tasks} tasks may exceed the 12 h run limit"
+            f"max_time_minutes={minutes}: ~{expected_tasks} tasks must average"
+            " < 5.5 min to fit 12 h"
         )
     return report
 
@@ -342,19 +348,48 @@ def set_adapter(cfg_path: Path, adapter: str | None) -> None:
     cfg_path.write_text(text, encoding="utf-8")
 
 
+def load_profile(path: Path) -> dict[str, Any]:
+    """A model profile: ``model``, ``sampling`` (generation config) and ``evaluation`` budgets."""
+    data = yaml.safe_load(Path(path).read_text(encoding="utf-8")) or {}
+    if not isinstance(data, dict) or "model" not in data:
+        raise SubmissionError(f"{path}: a profile needs at least a 'model'")
+    unknown = set(data) - {"model", "sampling", "evaluation"}
+    if unknown:
+        raise SubmissionError(f"{path}: unknown profile keys {sorted(unknown)}")
+    return data
+
+
+def apply_profile(root: Path, profile: dict[str, Any]) -> None:
+    """Write a profile's model, ``configs/sampling.yaml`` and ``eval_config.yaml`` into ``root``."""
+    set_model(root, str(profile["model"]))
+    if profile.get("sampling") is not None:
+        _check_generation(profile["sampling"], "profile.sampling")
+        (root / "configs").mkdir(exist_ok=True)
+        (root / "configs" / "sampling.yaml").write_text(
+            yaml.safe_dump(profile["sampling"], sort_keys=False), encoding="utf-8"
+        )
+    if profile.get("evaluation") is not None:
+        (root / "eval_config.yaml").write_text(
+            yaml.safe_dump({"evaluation": profile["evaluation"]}, sort_keys=False), encoding="utf-8"
+        )
+
+
 def build_submission(
     source: Path,
     dest: Path,
     *,
+    profile: dict[str, Any] | None = None,
     model: str | None = None,
     adapter_dir: Path | None = None,
     adapter_name: str = "main_lora",
-    adapter_agents: tuple[str, ...] = ("agent.yaml", "sub_agents/code_analyzer.yaml"),
+    adapter_agents: tuple[str, ...] = ("agent.yaml",),
 ) -> SubmissionReport:
     """Copy ``source`` to ``dest`` and optionally swap the model and attach a LoRA adapter."""
     if dest.exists():
         shutil.rmtree(dest)
     shutil.copytree(source, dest, ignore=shutil.ignore_patterns("__pycache__", "*.pyc"))
+    if profile is not None:
+        apply_profile(dest, profile)
     if model:
         set_model(dest, model)
     if adapter_dir is not None:

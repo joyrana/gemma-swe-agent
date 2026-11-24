@@ -762,27 +762,42 @@ def kaggle_validate(submission_dir: Path) -> None:
 @kaggle.command("package")
 @click.argument("submission_dir", type=_dir, default="competition/submission")
 @click.option("--output", type=click.Path(path_type=Path), default="build/submission.zip")
+@click.option(
+    "--profile",
+    "profile_path",
+    type=click.Path(exists=True, dir_okay=False, path_type=Path),
+    default=None,
+    help="Model profile (competition/profiles/*.yaml): model, sampling and budgets.",
+)
 @click.option("--model", default=None, help="Override the base model of every agent.")
 @click.option("--adapter", "adapter_dir", type=_dir, default=None, help="PEFT LoRA directory.")
 @click.option("--adapter-name", default="main_lora", show_default=True)
 def kaggle_package(
     submission_dir: Path,
     output: Path,
+    profile_path: Path | None,
     model: str | None,
     adapter_dir: Path | None,
     adapter_name: str,
 ) -> None:
-    """Build (model / adapter overrides), validate and zip a submission."""
+    """Build (profile / model / adapter overrides), validate and zip a submission."""
     from gemma_swe.kaggle.submission import (
         SubmissionError,
         build_submission,
+        load_profile,
         package_submission,
     )
 
     staged = output.parent / (output.stem + "_dir")
     try:
+        profile = load_profile(profile_path) if profile_path else None
         report = build_submission(
-            submission_dir, staged, model=model, adapter_dir=adapter_dir, adapter_name=adapter_name
+            submission_dir,
+            staged,
+            profile=profile,
+            model=model,
+            adapter_dir=adapter_dir,
+            adapter_name=adapter_name,
         )
         package_submission(staged, output)
     except SubmissionError as e:
