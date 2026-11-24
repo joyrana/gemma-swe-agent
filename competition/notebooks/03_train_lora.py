@@ -24,7 +24,8 @@ from pathlib import Path
 
 SRC = next(
     iter(
-        sorted(glob.glob("/kaggle/input/*/gemma-swe-agent*/src"))
+        sorted(glob.glob("/tmp/gemma-swe-agent/src"))
+        + sorted(glob.glob("/kaggle/input/*/gemma-swe-agent*/src"))
         + sorted(glob.glob("/kaggle/input/datasets/*/gemma-swe-agent*/src"))
     ),
     None,
@@ -49,6 +50,11 @@ OUT = Path("/kaggle/working/adapter")
 # %%
 import torch  # noqa: E402
 from peft import LoraConfig, get_peft_model  # noqa: E402
+
+# torchao 0.10 on the Kaggle image breaks PEFT's LoRA dispatch; we never use torchao.
+for _name, _mod in list(sys.modules.items()):
+    if _name.startswith("peft") and hasattr(_mod, "is_torchao_available"):
+        _mod.is_torchao_available = lambda: False
 from transformers import AutoTokenizer  # noqa: E402
 
 from gemma_swe.kaggle.harness import TOOL_SCHEMAS  # noqa: E402
@@ -140,6 +146,40 @@ model.print_trainable_parameters()
 from transformers import Trainer, TrainingArguments  # noqa: E402
 
 
+class AssistantOnlyTrainer(Trainer):
+    """Cross-entropy on assistant tokens only, without materialising full-vocabulary logits.
+
+    Gemma 4's vocabulary is ~262k, so float32 logits for a 12k-token conversation are ~11 GiB.
+    Only ~6% of positions are trained, so logits are requested for those positions alone
+    (``logits_to_keep`` with an index tensor), falling back to the LM head on hidden states.
+    """
+
+    def compute_loss(self, model, inputs, return_outputs=False, num_items_in_batch=None):
+        labels = inputs.pop("labels")
+        targets = labels[:, 1:]
+        # batch size is 1; CPU indices work whichever GPU holds the last layer (device_map="auto")
+        keep = (targets != IGNORE_INDEX)[0].nonzero().squeeze(-1).cpu()
+        try:
+            # a list (not a tensor): accelerate's hooks move tensor kwargs to the first GPU
+            out = model(**inputs, logits_to_keep=keep.tolist())
+            logits = out.logits[0]
+            if logits.shape[0] != keep.shape[0]:
+                raise TypeError("logits_to_keep ignored")
+        except (TypeError, RuntimeError) as exc:
+            if isinstance(exc, RuntimeError) and "indices" not in str(exc):
+                raise
+            out = model(**inputs, output_hidden_states=True, logits_to_keep=1)
+            hidden = out.hidden_states[-1][0, keep]
+            logits = model.get_output_embeddings()(hidden)
+            cap = getattr(model.config.get_text_config(), "final_logit_softcapping", None)
+            if cap:
+                logits = torch.tanh(logits / cap) * cap
+        loss = torch.nn.functional.cross_entropy(
+            logits.float(), targets[0].cpu()[keep].to(logits.device)
+        )
+        return (loss, out) if return_outputs else loss
+
+
 def collate(batch):
     width = max(len(x["input_ids"]) for x in batch)
     pad = tok.pad_token_id
@@ -170,12 +210,14 @@ args = TrainingArguments(
     save_strategy="no",
     report_to=[],
     remove_unused_columns=False,
+    prediction_loss_only=True,  # eval logits are partial (trained positions only)
     group_by_length=True,
     seed=SEED,
 )
-trainer = Trainer(
+trainer = AssistantOnlyTrainer(
     model=model, args=args, train_dataset=train_ds, eval_dataset=val_ds or None, data_collator=collate
 )
+trainer.model_accepts_loss_kwargs = False  # let Trainer average over grad-accum steps
 trainer.train()
 if val_ds:
     print(trainer.evaluate())

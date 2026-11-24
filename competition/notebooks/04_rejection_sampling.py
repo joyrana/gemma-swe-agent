@@ -23,7 +23,8 @@ from pathlib import Path
 
 SRC = next(
     iter(
-        sorted(glob.glob("/kaggle/input/*/gemma-swe-agent*/src"))
+        sorted(glob.glob("/tmp/gemma-swe-agent/src"))
+        + sorted(glob.glob("/kaggle/input/*/gemma-swe-agent*/src"))
         + sorted(glob.glob("/kaggle/input/datasets/*/gemma-swe-agent*/src"))
     ),
     None,
