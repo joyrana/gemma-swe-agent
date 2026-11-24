@@ -372,7 +372,11 @@ def package_submission(root: Path, zip_path: Path) -> Path:
     """Validate ``root`` and write ``zip_path`` with ``agent.yaml`` at the archive root."""
     validate_submission(root)
     zip_path.parent.mkdir(parents=True, exist_ok=True)
-    with zipfile.ZipFile(zip_path, "w", compression=zipfile.ZIP_DEFLATED) as zf:
+    # strict_timestamps=False clamps pre-1980 mtimes (e.g. files unpacked from a tarball with
+    # zeroed timestamps) instead of raising "ZIP does not support timestamps before 1980".
+    with zipfile.ZipFile(
+        zip_path, "w", compression=zipfile.ZIP_DEFLATED, strict_timestamps=False
+    ) as zf:
         for p in sorted(root.rglob("*")):
             if p.is_file():
                 zf.write(p, p.relative_to(root).as_posix())

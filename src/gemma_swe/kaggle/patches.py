@@ -55,12 +55,50 @@ def parse_patch(patch: str) -> list[FilePatch]:
     cur: FilePatch | None = None
     hunk: Hunk | None = None
     last_sign = " "
+    old_left = new_left = 0  # lines still expected in the current hunk
+    git_header_open = False  # a "diff --git" header waiting for its ---/+++ lines
+    pending_old: str | None = None
     for raw in patch.splitlines():
+        if hunk is not None and (old_left > 0 or new_left > 0):
+            if raw.startswith("\\"):
+                _mark_no_eol(cur, last_sign)
+                continue
+            sign = raw[:1] if raw else " "
+            if sign not in (" ", "-", "+"):
+                raise PatchError(f"unexpected line inside a hunk: {raw[:60]!r}")
+            hunk.lines.append(raw if raw else " ")
+            last_sign = sign
+            if sign != "+":
+                old_left -= 1
+            if sign != "-":
+                new_left -= 1
+            continue
+        if raw.startswith("\\"):  # "\ No newline at end of file" after a hunk's last line
+            _mark_no_eol(cur, last_sign)
+            continue
         m = _FILE_HEADER.match(raw)
         if m:
             cur = FilePatch(path=m.group(2), old_path=m.group(1))
             files.append(cur)
-            hunk = None
+            hunk, git_header_open, pending_old = None, True, None
+            continue
+        if raw.startswith("--- "):
+            pending_old = _strip_path(raw[4:])
+            continue
+        if raw.startswith("+++ ") and pending_old is not None:
+            new = _strip_path(raw[4:])
+            if not (git_header_open and cur is not None):
+                # plain unified diff (no "diff --git" line), as in the competition's tasks.jsonl
+                path = pending_old if new == "/dev/null" else new
+                cur = FilePatch(
+                    path=path, old_path=path if pending_old == "/dev/null" else pending_old
+                )
+                files.append(cur)
+            if pending_old == "/dev/null":
+                cur.is_new = True
+            if new == "/dev/null":
+                cur.is_deleted = True
+            hunk, git_header_open, pending_old = None, False, None
             continue
         if cur is None:
             continue
@@ -74,34 +112,49 @@ def parse_patch(patch: str) -> list[FilePatch]:
                 section=h.group(5).strip(),
             )
             cur.hunks.append(hunk)
+            old_left, new_left = hunk.old_len, hunk.new_len
+            git_header_open = False
             continue
-        if hunk is None:
-            if raw.startswith("new file mode"):
-                cur.is_new = True
-            elif raw.startswith("deleted file mode"):
-                cur.is_deleted = True
-            elif raw.startswith("Binary files") or raw.startswith("GIT binary patch"):
-                cur.is_binary = True
-            continue
-        if raw.startswith("\\"):  # "\ No newline at end of file"
-            if last_sign == "-":
-                cur.old_no_eol = True
-            elif last_sign == "+":
-                cur.new_no_eol = True
-            else:
-                cur.old_no_eol = cur.new_no_eol = True
-            continue
-        sign = raw[:1] if raw else " "
-        if sign not in (" ", "-", "+"):
-            hunk = None  # trailing garbage / next header we do not model
-            continue
-        hunk.lines.append(raw if raw else " ")
-        last_sign = sign
+        if raw.startswith("new file mode"):
+            cur.is_new = True
+        elif raw.startswith("deleted file mode"):
+            cur.is_deleted = True
+        elif raw.startswith("Binary files") or raw.startswith("GIT binary patch"):
+            cur.is_binary = True
+    for fp in files:
+        # "--- a/x" + "@@ -0,0 +1,N @@" with no /dev/null marker: a file created from nothing.
+        if (
+            fp.hunks
+            and not fp.is_new
+            and all(h.old_len == 0 and h.old_start == 0 for h in fp.hunks)
+        ):
+            fp.is_new = True
     for fp in files:
         for hk in fp.hunks:
             if len(hk.old_lines) != hk.old_len or len(hk.new_lines) != hk.new_len:
                 raise PatchError(f"{fp.path}: hunk line counts do not match its header")
     return files
+
+
+def _strip_path(header: str) -> str:
+    """``a/pkg/x.py\t2024-01-01 ...`` → ``pkg/x.py``; keeps ``/dev/null``."""
+    path = header.split("\t", 1)[0].strip()
+    if path.startswith('"') and path.endswith('"'):
+        path = path[1:-1]
+    if path != "/dev/null" and path[:2] in ("a/", "b/"):
+        path = path[2:]
+    return path
+
+
+def _mark_no_eol(cur: FilePatch | None, last_sign: str) -> None:
+    if cur is None:
+        return
+    if last_sign == "-":
+        cur.old_no_eol = True
+    elif last_sign == "+":
+        cur.new_no_eol = True
+    else:
+        cur.old_no_eol = cur.new_no_eol = True
 
 
 def _split(text: str) -> tuple[list[str], bool]:
