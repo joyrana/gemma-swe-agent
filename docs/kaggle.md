@@ -11,17 +11,46 @@ of the repo (`gemma-swe evaluate/train/ablate`) is unchanged.
 * Base model: **`gemma-4-e4b-it-qat-w4a16-ct`**, which is also eligible for the $10k
   small-model prize (E2B/E4B only). Swap it with `--model` (or the notebook's `MODEL`).
 
+## Strategy and results log
+
+Two final picks: the best **31B** entry (main leaderboard) and the best **E4B** entry (the
+$10k small-model prize requires an E2B/E4B pick among the two finals).
+
+| Date | Entry | Public score | Notes |
+|---|---|---|---|
+| 2026-11-21 | E4B, prompt only (first prompt, analyzer, graph tools) | 0.05 | baseline |
+| 2026-11-24 | E4B + LoRA (107 synthetic trajectories, 2 epochs) | pending | eval loss 0.293 → 0.268; adapter loads in vLLM |
+
+Public reference points (2026-11-24): main leaderboard top 0.24 (many ties; the public split
+has 58 tasks, so 0.24 = 14 solved); small-model leaderboard top 0.12.
+
+What the community measured on all 129 public tasks with 31B (discussion 746250), and what we
+adopted:
+
+* thinking **with** thought summaries is essential (off: 17.8% vs ~39%); temperature 0.4–1.0
+  ≥ 0.2; 4,096 thinking tokens is enough → `profiles/gemma-31b.yaml`
+* more tool calls and time solve more (25 → 50 calls: −14 tasks), but Kaggle's 12 h on L4
+  allows only ~5.5 min/task on average → 40 calls / 8 min cap
+* graph tools: semantic search always empty, no gain; analyzer sub-agent: no clear gain →
+  both removed
+* public 0.22 notebook: pin the issue text at the end of the system prompt
+  (`{problem_description}`, survives context compaction), edit by call 12, `git grep`
+
+Training data for E4B: our 107 snapshot-grounded synthetic trajectories (×2) plus 800 curated
+SWE-rebench trajectories already in the harness format
+([adesolanke/gemma4-swe-agent-trajectories](https://www.kaggle.com/datasets/adesolanke/gemma4-swe-agent-trajectories),
+CC BY 4.0, from Qwen3-Coder-480B), excluding the public tasks' repositories.
+
 ## What is in `competition/`
 
 ```
 competition/
 ├── submission/                 # the agent config that becomes submission.zip
-│   ├── agent.yaml              # root coder agent (all 9 harness tools + analyzer AgentTool)
-│   ├── sub_agents/code_analyzer.yaml   # read-only locator, keeps exploration out of root context
-│   ├── prompts/system.md       # workflow prompt (see "Agent design")
-│   ├── prompts/analyzer.md
-│   ├── configs/sampling.yaml   # temperature 0.3, 2k thinking budget, 8k output tokens
-│   └── eval_config.yaml        # 4.5 min · 45 tool calls · 60 turns · 180 s per command
+│   ├── agent.yaml              # single agent: run_command, read/edit/write_file, status, submit
+│   ├── prompts/system.md       # workflow prompt with budget gates and the pinned issue text
+│   ├── configs/sampling.yaml   # written from a profile
+│   └── eval_config.yaml        # written from a profile
+├── profiles/                   # gemma-31b.yaml (main) · gemma-e4b.yaml (small-model prize)
 └── notebooks/                  # Kaggle notebooks (.py is the source, .ipynb is generated)
     ├── 01_submit.py            # build + validate + local CV + submission.zip
     ├── 02_build_sft_data.py    # reference patches → tool-calling SFT conversations (CPU)
