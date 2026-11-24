@@ -146,6 +146,36 @@ model.print_trainable_parameters()
 from transformers import Trainer, TrainingArguments  # noqa: E402
 
 
+class AssistantOnlyTrainer(Trainer):
+    """Cross-entropy on assistant tokens only, without materialising full-vocabulary logits.
+
+    Gemma 4's vocabulary is ~262k, so float32 logits for a 12k-token conversation are ~11 GiB.
+    Only ~6% of positions are trained, so logits are requested for those positions alone
+    (``logits_to_keep`` with an index tensor), falling back to the LM head on hidden states.
+    """
+
+    def compute_loss(self, model, inputs, return_outputs=False, num_items_in_batch=None):
+        labels = inputs.pop("labels")
+        targets = labels[:, 1:]
+        keep = (targets != IGNORE_INDEX)[0].nonzero().squeeze(-1)  # batch size is 1
+        try:
+            out = model(**inputs, logits_to_keep=keep)
+            logits = out.logits[0]
+            if logits.shape[0] != keep.shape[0]:
+                raise TypeError("logits_to_keep ignored")
+        except TypeError:
+            out = model(**inputs, output_hidden_states=True, logits_to_keep=1)
+            hidden = out.hidden_states[-1][0, keep]
+            logits = model.get_output_embeddings()(hidden)
+            cap = getattr(model.config.get_text_config(), "final_logit_softcapping", None)
+            if cap:
+                logits = torch.tanh(logits / cap) * cap
+        loss = torch.nn.functional.cross_entropy(
+            logits.float(), targets[0, keep].to(logits.device)
+        )
+        return (loss, out) if return_outputs else loss
+
+
 def collate(batch):
     width = max(len(x["input_ids"]) for x in batch)
     pad = tok.pad_token_id
@@ -179,9 +209,10 @@ args = TrainingArguments(
     group_by_length=True,
     seed=SEED,
 )
-trainer = Trainer(
+trainer = AssistantOnlyTrainer(
     model=model, args=args, train_dataset=train_ds, eval_dataset=val_ds or None, data_collator=collate
 )
+trainer.model_accepts_loss_kwargs = False  # let Trainer average over grad-accum steps
 trainer.train()
 if val_ds:
     print(trainer.evaluate())
