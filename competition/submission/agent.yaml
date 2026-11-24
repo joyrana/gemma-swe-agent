@@ -2,6 +2,8 @@ name: swe_agent
 model: gemma-4-e4b-it-qat-w4a16-ct
 description: Resolves a GitHub issue in a Python repository and submits a minimal patch.
 instruction: !include prompts/system.md
+# Graph tools and the analyzer sub-agent are left out on purpose: community ablations on all
+# 129 public tasks found semantic search always empty and no gain from either (discussion 746250).
 tools:
   - run_command
   - read_file
@@ -9,10 +11,4 @@ tools:
   - write_file
   - get_status
   - submit_patch
-  - get_code_neighbors
-  - search_similar_code
-  - get_code_subgraph
-  - agent_tool:
-      config_path: sub_agents/code_analyzer.yaml
-      skip_summarization: true
 generate_content_config: !include configs/sampling.yaml
