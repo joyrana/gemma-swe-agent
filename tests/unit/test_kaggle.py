@@ -493,3 +493,16 @@ def test_removed_line_starting_with_dashes_is_not_a_header() -> None:
     (fp,) = parse_patch(patch)
     assert fp.hunks[0].old_lines == ["a", "-- not a header", "c"]
     assert fp.hunks[0].new_lines == ["a", "++ also content", "c"]
+
+
+def test_package_tolerates_pre_1980_timestamps(tmp_path: Path) -> None:
+    import os
+    import shutil
+
+    d = tmp_path / "sub"
+    shutil.copytree(SUBMISSION, d)
+    for p in d.rglob("*"):
+        os.utime(p, (0, 0))  # 1970, as files unpacked from a zero-mtime tarball
+    z = package_submission(d, tmp_path / "s.zip")
+    with zipfile.ZipFile(z) as zf:
+        assert "agent.yaml" in zf.namelist()

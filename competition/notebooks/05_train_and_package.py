@@ -52,8 +52,10 @@ MAX_LEN = 12_288
 RANK, ALPHA, DROPOUT = 16, 32, 0.05
 LR, EPOCHS, GRAD_ACCUM = 1e-4, 2, 8
 SEED = 17
-LOCAL_EVAL_TASKS = 6  # held-out tasks scored per variant (0 = skip)
-EVAL_BASELINE_TOO = True  # also score the prompt-only agent on the same tasks
+# Local CV on 6 tasks could not separate LoRA from baseline (0/6 each, ~45 min per variant);
+# the leaderboard is the cheaper comparison. The vLLM adapter-load check still runs at 0.
+LOCAL_EVAL_TASKS = 0  # held-out tasks scored per variant (0 = only check the server starts)
+EVAL_BASELINE_TOO = False  # also start/score the prompt-only agent
 WORK = Path("/kaggle/working")
 TMP = Path("/kaggle/tmp")
 TMP.mkdir(parents=True, exist_ok=True)
