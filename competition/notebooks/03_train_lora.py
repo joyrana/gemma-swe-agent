@@ -157,7 +157,8 @@ class AssistantOnlyTrainer(Trainer):
     def compute_loss(self, model, inputs, return_outputs=False, num_items_in_batch=None):
         labels = inputs.pop("labels")
         targets = labels[:, 1:]
-        keep = (targets != IGNORE_INDEX)[0].nonzero().squeeze(-1)  # batch size is 1
+        # batch size is 1; CPU indices work whichever GPU holds the last layer (device_map="auto")
+        keep = (targets != IGNORE_INDEX)[0].nonzero().squeeze(-1).cpu()
         try:
             out = model(**inputs, logits_to_keep=keep)
             logits = out.logits[0]
@@ -171,7 +172,7 @@ class AssistantOnlyTrainer(Trainer):
             if cap:
                 logits = torch.tanh(logits / cap) * cap
         loss = torch.nn.functional.cross_entropy(
-            logits.float(), targets[0, keep].to(logits.device)
+            logits.float(), targets[0].cpu()[keep].to(logits.device)
         )
         return (loss, out) if return_outputs else loss
 
