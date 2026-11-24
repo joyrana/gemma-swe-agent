@@ -114,6 +114,12 @@ for split, rows in records.items():
 # %%
 import torch  # noqa: E402
 from peft import LoraConfig, get_peft_model  # noqa: E402
+
+# Kaggle's image ships torchao 0.10, and PEFT raises ImportError while dispatching LoRA layers
+# whenever an older torchao is importable. We never use torchao, so report it as absent.
+for _name, _mod in list(sys.modules.items()):
+    if _name.startswith("peft") and hasattr(_mod, "is_torchao_available"):
+        _mod.is_torchao_available = lambda: False
 from transformers import AutoModelForCausalLM, AutoTokenizer, Trainer, TrainingArguments  # noqa: E402
 
 from gemma_swe.kaggle.harness import TOOL_SCHEMAS  # noqa: E402
