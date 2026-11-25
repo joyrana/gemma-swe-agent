@@ -624,3 +624,16 @@ def test_external_trajectories_become_harness_conversations() -> None:
         for r, n in [("a/x", 3), ("encode/httpx", 3), ("b/y", 99)]
     ]
     assert [r["repo"] for r in select(recs, 10, exclude_repos=["encode/httpx"])] == ["a/x"]
+
+
+def test_external_tool_outputs_are_shortened() -> None:
+    from gemma_swe.kaggle.external import shorten, to_conversation
+
+    long = "A" * 3000 + "ERROR at the end"
+    s = shorten(long, 600)
+    assert len(s) < 700 and s.startswith("AAAA") and s.endswith("ERROR at the end")
+    assert shorten("short", 600) == "short"
+    rec = {**EXTERNAL, "messages": [dict(m) for m in EXTERNAL["messages"]]}
+    rec["messages"][1] = {**rec["messages"][1], "content": long}
+    msgs = to_conversation(rec, "S {problem_description}", reasoning_key=None, max_tool_chars=600)
+    assert msgs is not None and len(msgs[3]["content"]) < 700

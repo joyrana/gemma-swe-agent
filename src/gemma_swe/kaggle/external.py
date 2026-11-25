@@ -48,12 +48,22 @@ def _valid_calls(msgs: list[dict[str, Any]]) -> bool:
     return bool(calls) and calls[-1] == "submit_patch" and set(calls) <= harness.BUILTIN_TOOLS
 
 
+def shorten(text: str, max_chars: int) -> str:
+    """Keep the head and tail of a long tool output (errors and summaries live at the ends)."""
+    if max_chars <= 0 or len(text) <= max_chars:
+        return text
+    head = max_chars * 2 // 3
+    tail = max_chars - head
+    return f"{text[:head]}\n... [{len(text) - max_chars} characters omitted] ...\n{text[-tail:]}"
+
+
 def to_conversation(
     record: dict[str, Any],
     system_template: str,
     *,
     reasoning_key: str | None,
     budget: dict[str, Any] | None = None,
+    max_tool_chars: int = 0,
 ) -> list[dict[str, Any]] | None:
     """Harness-style chat for one record, or ``None`` when it does not end in a clean submit."""
     raw = record.get("messages") or []
@@ -101,7 +111,9 @@ def to_conversation(
                     "role": "tool",
                     "tool_call_id": m.get("tool_call_id"),
                     "name": m.get("name", ""),
-                    "content": m.get("content") if isinstance(m.get("content"), str) else "",
+                    "content": shorten(m["content"], max_tool_chars)
+                    if isinstance(m.get("content"), str)
+                    else "",
                 }
             )
     return out

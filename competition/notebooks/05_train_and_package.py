@@ -51,13 +51,14 @@ from gemma_swe.kaggle.tasks import Snapshot, holdout_split, load_tasks  # noqa: 
 # ---- knobs -------------------------------------------------------------------------------
 MODEL = "gemma-4-e4b-it-qat-w4a16-ct"
 PROFILE = "gemma-e4b"  # competition/profiles/<name>.yaml: sampling + budgets for packaging
-MAX_LEN = 10_240
+MAX_LEN = 16_384  # v8: at 10k every SWE-rebench trajectory was too long
 RANK, ALPHA, DROPOUT = 16, 32, 0.05
 LR, EPOCHS, GRAD_ACCUM = 1e-4, 1, 8
 # External trajectories in the harness format (attach the public dataset
 # adesolanke/gemma4-swe-agent-trajectories; CC BY 4.0, from SWE-rebench / Qwen3-Coder-480B).
 EXTERNAL_GLOB = "/kaggle/input/**/conv_curated_v2.jsonl"
 N_EXTERNAL = 800  # trajectories sampled from it (0 = synthetic data only)
+MAX_TOOL_CHARS = 1_500  # external tool outputs keep head + tail (the harness caps at 5,000)
 SYNTH_REPEAT = 2  # in-domain synthetic conversations are repeated this many times
 TRAIN_HOURS = 6.5  # stop training after this long so packaging always fits in the 12 h session
 SEED = 17
@@ -147,7 +148,7 @@ TOOLS = list(TOOL_SCHEMAS.values())
 
 
 def encode(rows):
-    out, bad, plain = [], {}, 0
+    out, bad, plain, too_long = [], {}, 0, []
     for r in rows:
         try:
             out.append(tokenize_conversation(tok, r["messages"], TOOLS, MAX_LEN))
@@ -162,9 +163,19 @@ def encode(rows):
                 continue
             except RenderError as exc:
                 first = exc
-        key = "too long" if "max_length" in str(first) else str(first).split(" at ")[0][:60]
+        if "max_length" in str(first):
+            too_long.append(int(str(first).split(" has ")[1].split(" tokens")[0]))
+            key = "too long"
+        else:
+            key = str(first).split(" at ")[0][:60]
         bad[key] = bad.get(key, 0) + 1
     stamp(f"encoded {len(out)}/{len(rows)} ({plain} without reasoning); skipped {bad}")
+    if too_long:
+        s = sorted(too_long)
+        stamp(f"  too-long lengths: min {s[0]}, median {s[len(s) // 2]}, max {s[-1]}")
+    if out:
+        s = sorted(len(x["input_ids"]) for x in out)
+        stamp(f"  kept lengths: median {s[len(s) // 2]}, p90 {s[int(len(s) * 0.9)]}, max {s[-1]}")
     return out
 
 
@@ -184,7 +195,13 @@ if N_EXTERNAL and _ext:
     raw = [json.loads(ln) for ln in Path(_ext[0]).read_text().splitlines() if ln.strip()]
     task_repos = {t.repo for t in all_tasks}  # never train on the public tasks' repositories
     for rec in select(raw, N_EXTERNAL, exclude_repos=task_repos, seed=SEED):
-        msgs = to_conversation(rec, system_prompt, reasoning_key=REASONING_KEY, budget=budget)
+        msgs = to_conversation(
+            rec,
+            system_prompt,
+            reasoning_key=REASONING_KEY,
+            budget=budget,
+            max_tool_chars=MAX_TOOL_CHARS,
+        )
         if msgs is not None:
             external_rows.append({"messages": msgs})
     del raw
