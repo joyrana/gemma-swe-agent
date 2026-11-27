@@ -22,6 +22,9 @@ from gemma_swe.kaggle import harness
 
 _ADAPTER_RE = re.compile(harness.ADAPTER_NAME_PATTERN)
 
+# Worst case (every task runs to its time cap) must fit well inside Kaggle's 12 h run.
+WORST_CASE_HOURS = 10.0
+
 
 class SubmissionError(ValueError):
     """The submission directory violates a competition rule."""
@@ -283,7 +286,7 @@ def load_eval_config(root: Path) -> dict[str, Any]:
     return {}
 
 
-def validate_submission(root: Path, *, expected_tasks: int = 120) -> SubmissionReport:
+def validate_submission(root: Path, *, expected_tasks: int = 130) -> SubmissionReport:
     """Validate ``root`` against the documented competition rules; raise on violations."""
     root = Path(root)
     if not root.is_dir():
@@ -315,13 +318,14 @@ def validate_submission(root: Path, *, expected_tasks: int = 120) -> SubmissionR
     unused = set(adapters) - {a.adapter for a in agents if a.adapter}
     if unused:
         report.warnings.append(f"adapters never referenced by an agent: {sorted(unused)}")
-    # The cap is a per-task maximum; most tasks finish well before it. Public 31B entries score
-    # with 8 min (~5.5 min average on Kaggle's L4s), so warn only beyond that.
+    # Budget for the worst case: every task may run to its cap (a 31B run at 8 min/task hit
+    # "Notebook Timeout"). Keep tasks x cap within ~10 h, leaving time for model load and setup.
     minutes = float(eval_cfg.get("max_time_minutes", 60.0))
-    if minutes > 8.0:
-        report.warnings.append(
-            f"max_time_minutes={minutes}: ~{expected_tasks} tasks must average"
-            " < 5.5 min to fit 12 h"
+    worst_hours = expected_tasks * minutes / 60.0
+    if worst_hours > WORST_CASE_HOURS:
+        raise SubmissionError(
+            f"max_time_minutes={minutes}: worst case {expected_tasks} tasks x {minutes} min"
+            f" = {worst_hours:.1f} h > {WORST_CASE_HOURS} h (Kaggle stops the run at 12 h)"
         )
     return report
 
