@@ -8,6 +8,9 @@
 #
 # * `submission.zip` / `submission_31b.zip` — `gemma-4-31b-it-qat-w4a16-ct` (main leaderboard)
 # * `submission_e4b.zip` — `gemma-4-e4b-it-qat-w4a16-ct` without LoRA (small-model prize)
+# * `submission_e4b_lora.zip` — E4B + the LoRA adapter from an attached training-notebook
+#   output (any `submission*.zip` under `/kaggle/input` that contains `adapters/`), repacked
+#   with the current prompt and the E4B profile's budgets
 #
 # Submit with "Submit Prediction → Notebook", choosing the output file.
 
@@ -47,6 +50,38 @@ for name in ("gemma-31b", "gemma-e4b"):
     shutil.rmtree(staged)
     digest = hashlib.sha256(zip_path.read_bytes()).hexdigest()[:12]
     print(f"wrote {zip_path} ({zip_path.stat().st_size} bytes, sha256 {digest})\n")
+
+# %% Repack an attached LoRA adapter with the current prompt and budgets.
+import os  # noqa: E402
+import zipfile  # noqa: E402
+
+INPUT_ROOT = os.environ.get("GEMMA_SWE_INPUT", "/kaggle/input")
+lora_zips = [
+    Path(p)
+    for p in sorted(glob.glob(f"{INPUT_ROOT}/**/submission*.zip", recursive=True))
+    if any(n.startswith("adapters/") for n in zipfile.ZipFile(p).namelist())
+]
+print("LoRA zips found:", lora_zips)
+if lora_zips:
+    src_zip = lora_zips[0]
+    unpacked = WORK / "lora_src"
+    shutil.rmtree(unpacked, ignore_errors=True)
+    zipfile.ZipFile(src_zip).extractall(unpacked)
+    adapter_dir = next(p.parent for p in unpacked.glob("adapters/*/adapter_config.json"))
+    staged = WORK / "agent_e4b_lora"
+    report = build_submission(
+        REPO / "competition" / "submission",
+        staged,
+        profile=load_profile(REPO / "competition" / "profiles" / "gemma-e4b.yaml"),
+        adapter_dir=adapter_dir,
+        adapter_name=adapter_dir.name,
+    )
+    print(report.summary())
+    zip_path = package_submission(staged, WORK / "submission_e4b_lora.zip")
+    shutil.rmtree(staged)
+    shutil.rmtree(unpacked)
+    digest = hashlib.sha256(zip_path.read_bytes()).hexdigest()[:12]
+    print(f"wrote {zip_path} from {src_zip} ({zip_path.stat().st_size} bytes, sha256 {digest})")
 
 shutil.copy(WORK / "submission_31b.zip", WORK / "submission.zip")
 print(sorted(p.name for p in WORK.glob("*.zip")))
