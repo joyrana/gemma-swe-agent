@@ -27,6 +27,8 @@ from typing import Any
 
 from gemma_swe.kaggle import harness
 
+log = logging.getLogger("gemma_swe.runtime")
+
 COMPETITION_DIR = Path("/kaggle/input/competitions/gemma-4-developer-agent")
 WHEELHOUSE_DIR = Path("/kaggle/input/datasets/metric/gemma-4-developer-agent-wheelhouse")
 MODELS_DIR = Path("/kaggle/input/models/google/gemma-4/other")
@@ -271,7 +273,7 @@ def evaluate_tasks(
         if (task.instance_id, attempt) in done:
             continue
         if deadline is not None and time.time() > deadline:
-            print("deadline reached; stopping")
+            log.warning("deadline reached; stopping after %d tasks", len(out))
             break
         t0 = time.time()
         try:
@@ -295,7 +297,9 @@ def evaluate_tasks(
         out.append(o)
         with log_path.open("a") as fh:
             fh.write(json.dumps(asdict(o)) + "\n")
-        print(f"[{idx}/{len(tasks)}] {o.instance_id} resolved={o.resolved} ({o.seconds:.0f}s)")
+        log.info(
+            "[%d/%d] %s resolved=%s (%.0fs)", idx, len(tasks), o.instance_id, o.resolved, o.seconds
+        )
     return out
 
 
@@ -328,3 +332,15 @@ def set_sampling(agent_dir: Path, **fields: Any) -> None:
         else:
             text = line + "\n" + text
     path.write_text(text, encoding="utf-8")
+
+
+def harness_tasks(tasks_path: Path, instance_ids: Iterable[str]) -> list[Any]:
+    """The harness's own task objects for ``instance_ids``, in that order."""
+    from swegemma.models import load_tasks
+
+    ids = list(instance_ids)
+    by_id = {t.instance_id: t for t in load_tasks(tasks_path)}
+    missing = [i for i in ids if i not in by_id]
+    if missing:
+        raise KeyError(f"tasks not in {tasks_path}: {missing[:5]}")
+    return [by_id[i] for i in ids]

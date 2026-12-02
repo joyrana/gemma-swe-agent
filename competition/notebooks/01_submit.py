@@ -1,75 +1,108 @@
 # %% [markdown]
-# # Gemma SWE Agent — build, cross-validate and package the submission
+# # Gemma SWE Agent — build, cross-validate and package one submission (GPU)
 #
 # **Accelerator:** GPU L4 x4 · **Internet:** off · **Inputs:** the competition,
-# `metric/gemma-4-developer-agent-wheelhouse`, the Gemma 4 model you submit with
-# (`gemma-4-e4b-it-qat-w4a16-ct` by default), the `gemma-swe-agent` source dataset (this repo),
-# and optionally a LoRA adapter dataset produced by `03_train_lora`.
+# `metric/gemma-4-developer-agent-wheelhouse`, the Gemma 4 model of the chosen profile and,
+# optionally, a LoRA adapter (e.g. the output of `03_train_lora`).
 #
-# 1. Builds `competition/submission` (optionally attaching the adapter) and validates it offline.
-# 2. Runs the real `swegemma` harness on the held-out validation tasks (skipped during the
-#    competition rerun) so variants can be compared before spending the daily submission.
-# 3. Writes `/kaggle/working/submission.zip` with `agent.yaml` at the archive root.
+# 1. Builds `competition/submission` with a model profile (and the adapter, if found) and
+#    validates it offline against every documented rule.
+# 2. Optionally scores held-out training tasks with the real `swegemma` harness, the same
+#    harness, budgets and context management as the scorer (skipped on the competition rerun).
+# 3. Writes `<work_dir>/submission.zip` with `agent.yaml` at the archive root.
+#
+# Every `Config` field can be overridden with a `GEMMA_SWE_<FIELD>` environment variable.
 
 # %%
+from __future__ import annotations
+
 import glob
+import logging
 import sys
 import time
+from dataclasses import dataclass
 from pathlib import Path
 
-SRC = next(
-    iter(
-        sorted(glob.glob("/tmp/gemma-swe-agent/src"))
-        + sorted(glob.glob("/kaggle/input/*/gemma-swe-agent*/src"))
-        + sorted(glob.glob("/kaggle/input/datasets/*/gemma-swe-agent*/src"))
-    ),
-    None,
-)
-assert SRC, "Attach the gemma-swe-agent source dataset (this repository)."
-REPO = Path(SRC).parent
-sys.path.insert(0, SRC)
+try:
+    import gemma_swe
+except ModuleNotFoundError:  # attached as a Kaggle dataset rather than unpacked by the bootstrap
+    sys.path.insert(0, str(next(Path("/kaggle/input").glob("**/gemma-swe-agent*/src"))))
+    import gemma_swe
 
-from gemma_swe.kaggle import runtime  # noqa: E402
-from gemma_swe.kaggle.submission import build_submission, package_submission  # noqa: E402
-from gemma_swe.kaggle.tasks import holdout_split, load_tasks  # noqa: E402
+from gemma_swe.kaggle import runtime
+from gemma_swe.kaggle.notebook import config_from_env, describe, setup_logging
+from gemma_swe.kaggle.submission import build_submission, load_profile, package_submission
+from gemma_swe.kaggle.tasks import holdout_split, load_tasks
 
-# ---- knobs -------------------------------------------------------------------------------
-MODEL = "gemma-4-e4b-it-qat-w4a16-ct"  # small-model prize eligible (E2B / E4B)
-ADAPTER_GLOB = "/kaggle/input/*/gemma-swe-lora*/adapter"  # set to None to submit without LoRA
-LOCAL_EVAL_TASKS = 20  # held-out tasks to score locally (0 = skip)
-LOCAL_EVAL_HOURS = 3.0
-WORK = Path("/kaggle/working")
+REPO = Path(gemma_swe.__file__).resolve().parents[2]
+log = logging.getLogger("gemma_swe.notebook")
 
-# %%
-n = runtime.install_wheelhouse()
-print(f"installed {n} wheels")
 
-adapter_dirs = sorted(glob.glob(ADAPTER_GLOB)) if ADAPTER_GLOB else []
-adapter = Path(adapter_dirs[-1]) if adapter_dirs else None
-AGENT_DIR = WORK / "submission"
-report = build_submission(REPO / "competition" / "submission", AGENT_DIR, model=MODEL, adapter_dir=adapter)
-print(report.summary())
+@dataclass(frozen=True)
+class Config:
+    profile: str = "gemma-e4b"  # competition/profiles/<profile>.yaml: model, sampling, budgets
+    adapter_glob: str | None = "/kaggle/input/*/gemma-swe-lora*/adapter"  # None: no LoRA
+    local_eval_tasks: int = 20  # held-out tasks scored locally (0 = skip)
+    local_eval_hours: float = 3.0
+    competition_dir: Path = runtime.COMPETITION_DIR
+    source: Path = REPO / "competition" / "submission"
+    profiles_dir: Path = REPO / "competition" / "profiles"
+    work_dir: Path = Path("/kaggle/working")
 
-# %% [markdown]
-# ## Local cross-validation on held-out training tasks
-# The split is the same deterministic hash split used to build the SFT data, so these tasks
-# were never trained on.
+    def validate(self) -> None:
+        if not (self.profiles_dir / f"{self.profile}.yaml").is_file():
+            raise ValueError(f"unknown profile {self.profile!r}")
+        if self.local_eval_tasks < 0 or self.local_eval_hours <= 0:
+            raise ValueError("local_eval_tasks must be >= 0 and local_eval_hours > 0")
 
-# %%
-if LOCAL_EVAL_TASKS and not runtime.is_competition_rerun():
-    server, models, adapters, model = runtime.start_server(AGENT_DIR)
-    tasks = load_tasks(runtime.COMPETITION_DIR / "tasks.jsonl")
-    _, val = holdout_split(tasks)
-    from swegemma.models import load_tasks as load_harness_tasks
 
-    by_id = {t.instance_id: t for t in load_harness_tasks(runtime.COMPETITION_DIR / "tasks.jsonl")}
-    sample = [by_id[t.instance_id] for t in val][:LOCAL_EVAL_TASKS]
-    evaluator = runtime.make_evaluator(AGENT_DIR, models, adapters, WORK / "results")
-    log = WORK / "local_eval.jsonl"
-    runtime.evaluate_tasks(evaluator, sample, log, deadline=time.time() + LOCAL_EVAL_HOURS * 3600)
-    print(runtime.summarize(log))
-    server.stop()
+def find_adapter(pattern: str | None) -> Path | None:
+    """The newest directory matching ``pattern`` (sorted by name), if any."""
+    matches = sorted(glob.glob(pattern)) if pattern else []
+    return Path(matches[-1]) if matches else None
+
 
 # %%
-zip_path = package_submission(AGENT_DIR, WORK / "submission.zip")
-print(f"wrote {zip_path} ({zip_path.stat().st_size / 1024**2:.2f} MiB)")
+def local_eval(config: Config, agent_dir: Path) -> dict[str, object]:
+    """Score ``local_eval_tasks`` held-out tasks with the scorer's harness."""
+    tasks_path = config.competition_dir / "tasks.jsonl"
+    _, val = holdout_split(load_tasks(tasks_path))
+    sample = runtime.harness_tasks(
+        tasks_path, [t.instance_id for t in val][: config.local_eval_tasks]
+    )
+    server, models, adapters, _ = runtime.start_server(agent_dir)
+    try:
+        evaluator = runtime.make_evaluator(agent_dir, models, adapters, config.work_dir / "results")
+        out_log = config.work_dir / "local_eval.jsonl"
+        runtime.evaluate_tasks(
+            evaluator, sample, out_log, deadline=time.time() + config.local_eval_hours * 3600
+        )
+        return runtime.summarize(out_log)
+    finally:
+        server.stop()
+
+
+def main(config: Config) -> Path:
+    log.info("configuration:\n%s", describe(config))
+    log.info("installed %d wheels", runtime.install_wheelhouse())
+    adapter = find_adapter(config.adapter_glob)
+    log.info("adapter: %s", adapter or "none")
+    agent_dir = config.work_dir / "submission"
+    report = build_submission(
+        config.source,
+        agent_dir,
+        profile=load_profile(config.profiles_dir / f"{config.profile}.yaml"),
+        adapter_dir=adapter,
+    )
+    log.info("%s", report.summary())
+    if config.local_eval_tasks and not runtime.is_competition_rerun():
+        log.info("local evaluation: %s", local_eval(config, agent_dir))
+    zip_path = package_submission(agent_dir, config.work_dir / "submission.zip")
+    log.info("wrote %s (%.2f MiB)", zip_path, zip_path.stat().st_size / 1024**2)
+    return zip_path
+
+
+# %%
+if __name__ == "__main__":
+    setup_logging()
+    main(config_from_env(Config))
