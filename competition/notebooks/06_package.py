@@ -1,95 +1,85 @@
 # %% [markdown]
-# # Gemma SWE Agent — package prompt-only submissions (no GPU)
+# # Gemma SWE Agent — package submissions (CPU, no GPU)
 #
-# **Accelerator:** none · **Inputs:** none required (code comes from the bootstrap cell or an
-# attached `gemma-swe-agent` dataset).
+# **Accelerator:** none · **Internet:** off · **Inputs:** optional — a training notebook's output
+# (any `submission*.zip` with `adapters/` inside) to repack its LoRA with the current prompt.
 #
-# Writes one validated zip per model profile:
+# Writes one validated zip per model profile to `/kaggle/working`:
 #
-# * `submission.zip` — a copy of the entry chosen with GEMMA_SWE_SUBMIT (default `31b`)
-# * `submission_31b.zip` — `gemma-4-31b-it-qat-w4a16-ct` (main leaderboard)
-# * `submission_e4b.zip` — `gemma-4-e4b-it-qat-w4a16-ct` without LoRA (small-model prize)
-# * `submission_e4b0.zip` — the same with zero thinking budget
-# * `submission_e4b_lora.zip` — E4B + the LoRA adapter from an attached training-notebook
-#   output (any `submission*.zip` under `/kaggle/input` that contains `adapters/`), repacked
-#   with the current prompt and the E4B profile's budgets
+# | file | contents |
+# |---|---|
+# | `submission_31b.zip` | `gemma-4-31b-it-qat-w4a16-ct` (main leaderboard) |
+# | `submission_e4b.zip` | E4B base model, thinking 512 (small-model prize) |
+# | `submission_e4b0.zip` | E4B base model, zero thinking |
+# | `submission_e4b_lora.zip` | E4B + the attached LoRA, repacked (only with an attached zip) |
+# | `submission.zip` | a copy of the entry chosen by `Config.submit` |
 #
-# Submit with "Submit Prediction → Notebook", choosing the output file.
+# Kaggle's "Submit Prediction → Notebook" form only offers `submission.zip`, so choose the entry
+# with `submit`, e.g. by prefixing the bootstrap cell with
+# `import os; os.environ["GEMMA_SWE_SUBMIT"] = "e4b0";`.
+# Every `Config` field can be overridden the same way (`GEMMA_SWE_<FIELD>`).
 
 # %%
-import glob
-import hashlib
-import shutil
+from __future__ import annotations
+
+import logging
 import sys
+from dataclasses import dataclass
 from pathlib import Path
 
-_CANDIDATES = (
-    sorted(glob.glob("/tmp/gemma-swe-agent/src"))
-    + sorted(glob.glob("/kaggle/input/*/gemma-swe-agent*/src"))
-    + sorted(glob.glob("/kaggle/input/datasets/*/gemma-swe-agent*/src"))
-)
-assert _CANDIDATES, "Unpack the bootstrap bundle or attach the gemma-swe-agent dataset."
-SRC = _CANDIDATES[0]
-REPO = Path(SRC).parent
-sys.path.insert(0, SRC)
+try:
+    import gemma_swe
+except ModuleNotFoundError:  # attached as a Kaggle dataset rather than unpacked by the bootstrap
+    sys.path.insert(0, str(next(Path("/kaggle/input").glob("**/gemma-swe-agent*/src"))))
+    import gemma_swe
 
-from gemma_swe.kaggle.submission import (  # noqa: E402
-    build_submission,
-    load_profile,
-    package_submission,
-)
+from gemma_swe.kaggle.notebook import config_from_env, describe, setup_logging
+from gemma_swe.kaggle.pipeline import find_lora_zips, package_profiles
 
-WORK = Path("/kaggle/working") if Path("/kaggle/working").is_dir() else Path("build")
-WORK.mkdir(parents=True, exist_ok=True)
+REPO = Path(gemma_swe.__file__).resolve().parents[2]
+log = logging.getLogger("gemma_swe.notebook")
+
+
+@dataclass(frozen=True)
+class Config:
+    profiles: tuple[str, ...] = ("gemma-31b", "gemma-e4b", "gemma-e4b0")
+    submit: str = "31b"  # entry copied to submission.zip: 31b | e4b | e4b0 | e4b_lora
+    input_root: Path = Path("/kaggle/input")  # searched for a LoRA submission zip
+    repack_lora: bool = True
+    lora_profile: str = "gemma-e4b"
+    source: Path = REPO / "competition" / "submission"
+    profiles_dir: Path = REPO / "competition" / "profiles"
+    out_dir: Path = Path("/kaggle/working")
+
+    def validate(self) -> None:
+        if not self.profiles:
+            raise ValueError("at least one profile is required")
+        missing = [p for p in self.profiles if not (self.profiles_dir / f"{p}.yaml").is_file()]
+        if missing:
+            raise ValueError(f"unknown profiles {missing} in {self.profiles_dir}")
+
 
 # %%
-for name in ("gemma-31b", "gemma-e4b", "gemma-e4b0"):
-    profile = load_profile(REPO / "competition" / "profiles" / f"{name}.yaml")
-    staged = WORK / f"agent_{name}"
-    report = build_submission(REPO / "competition" / "submission", staged, profile=profile)
-    print(report.summary())
-    zip_path = package_submission(staged, WORK / f"submission_{name.removeprefix('gemma-')}.zip")
-    shutil.rmtree(staged)
-    digest = hashlib.sha256(zip_path.read_bytes()).hexdigest()[:12]
-    print(f"wrote {zip_path} ({zip_path.stat().st_size} bytes, sha256 {digest})\n")
-
-# %% Repack an attached LoRA adapter with the current prompt and budgets.
-import os  # noqa: E402
-import zipfile  # noqa: E402
-
-INPUT_ROOT = os.environ.get("GEMMA_SWE_INPUT", "/kaggle/input")
-lora_zips = [
-    Path(p)
-    for p in sorted(glob.glob(f"{INPUT_ROOT}/**/submission*.zip", recursive=True))
-    if any(n.startswith("adapters/") for n in zipfile.ZipFile(p).namelist())
-]
-print("LoRA zips found:", lora_zips)
-if lora_zips:
-    src_zip = lora_zips[0]
-    unpacked = WORK / "lora_src"
-    shutil.rmtree(unpacked, ignore_errors=True)
-    zipfile.ZipFile(src_zip).extractall(unpacked)
-    adapter_dir = next(p.parent for p in unpacked.glob("adapters/*/adapter_config.json"))
-    staged = WORK / "agent_e4b_lora"
-    report = build_submission(
-        REPO / "competition" / "submission",
-        staged,
-        profile=load_profile(REPO / "competition" / "profiles" / "gemma-e4b.yaml"),
-        adapter_dir=adapter_dir,
-        adapter_name=adapter_dir.name,
+def main(config: Config) -> None:
+    log.info("configuration:\n%s", describe(config))
+    lora_zips = find_lora_zips(config.input_root) if config.repack_lora else []
+    if len(lora_zips) > 1:
+        log.warning("several LoRA zips found; using the first: %s", lora_zips)
+    entries = package_profiles(
+        config.source,
+        config.profiles_dir,
+        config.out_dir,
+        profiles=config.profiles,
+        submit=config.submit,
+        lora_zip=lora_zips[0] if lora_zips else None,
+        lora_profile=config.lora_profile,
     )
-    print(report.summary())
-    zip_path = package_submission(staged, WORK / "submission_e4b_lora.zip")
-    shutil.rmtree(staged)
-    shutil.rmtree(unpacked)
-    digest = hashlib.sha256(zip_path.read_bytes()).hexdigest()[:12]
-    print(f"wrote {zip_path} from {src_zip} ({zip_path.stat().st_size} bytes, sha256 {digest})")
+    for entry in entries.values():
+        log.info("%s", entry.summary())
+    log.info("submission.zip = submission_%s.zip", config.submit)
 
-# Kaggle's submit form only offers `submission.zip`, so copy the chosen entry there.
-# Pick it by prefixing the bootstrap cell with: import os; os.environ["GEMMA_SWE_SUBMIT"] = "e4b";
-SUBMIT = os.environ.get("GEMMA_SWE_SUBMIT", "31b")
-chosen = WORK / f"submission_{SUBMIT}.zip"
-assert chosen.is_file(), f"no {chosen.name}; choose one of {sorted(p.name for p in WORK.glob('*.zip'))}"
-shutil.copy(chosen, WORK / "submission.zip")
-print(f"submission.zip = {chosen.name}")
-print(sorted(p.name for p in WORK.glob("*.zip")))
+
+# %%
+if __name__ == "__main__":
+    setup_logging()
+    main(config_from_env(Config))
