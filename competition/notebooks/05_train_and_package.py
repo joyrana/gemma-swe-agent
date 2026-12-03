@@ -7,8 +7,10 @@
 #
 # Runs notebooks 02 → 03 → 01 in a single session so no intermediate datasets are needed:
 #
-# 1. synthesise tool-calling SFT conversations from the training tasks' reference patches;
-# 2. LoRA-train Gemma 4 E4B on them (decompressed QAT weights, assistant-only loss);
+# 1. synthesise tool-calling SFT conversations from the training tasks' reference patches and
+#    mix in curated SWE-rebench trajectories already in the harness format (if attached);
+# 2. LoRA-train Gemma 4 E4B on them (decompressed QAT weights, assistant-only loss, reasoning
+#    kept where the chat template renders it);
 # 3. build the submission with the adapter, start the scorer's vLLM server with it (fails loudly
 #    if the adapter does not load) and score a few held-out tasks with the real harness;
 # 4. write `/kaggle/working/submission.zip` (with LoRA) and `submission_baseline.zip` (without).
@@ -48,9 +50,17 @@ from gemma_swe.kaggle.tasks import Snapshot, holdout_split, load_tasks  # noqa: 
 
 # ---- knobs -------------------------------------------------------------------------------
 MODEL = "gemma-4-e4b-it-qat-w4a16-ct"
-MAX_LEN = 12_288
+PROFILE = "gemma-e4b"  # competition/profiles/<name>.yaml: sampling + budgets for packaging
+MAX_LEN = 16_384  # v8: at 10k every SWE-rebench trajectory was too long
 RANK, ALPHA, DROPOUT = 16, 32, 0.05
-LR, EPOCHS, GRAD_ACCUM = 1e-4, 2, 8
+LR, EPOCHS, GRAD_ACCUM = 1e-4, 1, 8
+# External trajectories in the harness format (attach the public dataset
+# adesolanke/gemma4-swe-agent-trajectories; CC BY 4.0, from SWE-rebench / Qwen3-Coder-480B).
+EXTERNAL_GLOB = "/kaggle/input/**/conv_curated_v2.jsonl"
+N_EXTERNAL = 800  # trajectories sampled from it (0 = synthetic data only)
+MAX_TOOL_CHARS = 1_500  # external tool outputs keep head + tail (the harness caps at 5,000)
+SYNTH_REPEAT = 2  # in-domain synthetic conversations are repeated this many times
+TRAIN_HOURS = 6.5  # stop training after this long so packaging always fits in the 12 h session
 SEED = 17
 # Local CV on 6 tasks could not separate LoRA from baseline (0/6 each, ~45 min per variant);
 # the leaderboard is the cheaper comparison. The vLLM adapter-load check still runs at 0.
@@ -138,18 +148,70 @@ TOOLS = list(TOOL_SCHEMAS.values())
 
 
 def encode(rows):
-    out, bad = [], {}
+    out, bad, plain, too_long = [], {}, 0, []
     for r in rows:
         try:
             out.append(tokenize_conversation(tok, r["messages"], TOOLS, MAX_LEN))
+            continue
         except RenderError as exc:
-            key = str(exc).split(" at ")[0][:60]
-            bad[key] = bad.get(key, 0) + 1
-    stamp(f"encoded {len(out)}/{len(rows)}; skipped {bad}")
+            first = exc
+        if any(k in m for m in r["messages"] for k in REASONING_KEYS):
+            # templates that drop earlier turns' thoughts are not prefix-stable: train without
+            try:
+                out.append(tokenize_conversation(tok, strip_reasoning(r["messages"]), TOOLS, MAX_LEN))
+                plain += 1
+                continue
+            except RenderError as exc:
+                first = exc
+        if "max_length" in str(first):
+            too_long.append(int(str(first).split(" has ")[1].split(" tokens")[0]))
+            key = "too long"
+        else:
+            key = str(first).split(" at ")[0][:60]
+        bad[key] = bad.get(key, 0) + 1
+    stamp(f"encoded {len(out)}/{len(rows)} ({plain} without reasoning); skipped {bad}")
+    if too_long:
+        s = sorted(too_long)
+        stamp(f"  too-long lengths: min {s[0]}, median {s[len(s) // 2]}, max {s[-1]}")
+    if out:
+        s = sorted(len(x["input_ids"]) for x in out)
+        stamp(f"  kept lengths: median {s[len(s) // 2]}, p90 {s[int(len(s) * 0.9)]}, max {s[-1]}")
     return out
 
 
-train_ds, val_ds = encode(records["train"]), encode(records["validation"])
+from gemma_swe.kaggle.external import (  # noqa: E402
+    REASONING_KEYS,
+    detect_reasoning_key,
+    select,
+    strip_reasoning,
+    to_conversation,
+)
+
+REASONING_KEY = detect_reasoning_key(tok)
+stamp(f"chat template reasoning key: {REASONING_KEY}")
+external_rows = []
+_ext = sorted(glob.glob(EXTERNAL_GLOB, recursive=True))
+if N_EXTERNAL and _ext:
+    raw = [json.loads(ln) for ln in Path(_ext[0]).read_text().splitlines() if ln.strip()]
+    task_repos = {t.repo for t in all_tasks}  # never train on the public tasks' repositories
+    for rec in select(raw, N_EXTERNAL, exclude_repos=task_repos, seed=SEED):
+        msgs = to_conversation(
+            rec,
+            system_prompt,
+            reasoning_key=REASONING_KEY,
+            budget=budget,
+            max_tool_chars=MAX_TOOL_CHARS,
+        )
+        if msgs is not None:
+            external_rows.append({"messages": msgs})
+    del raw
+    stamp(f"external trajectories: {len(external_rows)} from {_ext[0]}")
+else:
+    stamp(f"no external trajectories (N_EXTERNAL={N_EXTERNAL}, found={_ext})")
+
+train_ds = encode(records["train"]) * SYNTH_REPEAT + encode(external_rows)
+random.Random(SEED).shuffle(train_ds)
+val_ds = encode(records["validation"])
 assert train_ds, "no trainable conversations: chat template not prefix-stable or MAX_LEN too small"
 lengths = sorted(len(x["input_ids"]) for x in train_ds)
 trained = sum(sum(lab != IGNORE_INDEX for lab in x["labels"]) for x in train_ds)
@@ -266,10 +328,29 @@ trainer = AssistantOnlyTrainer(
     eval_dataset=val_ds or None,
     data_collator=collate,
 )
+from transformers import TrainerCallback  # noqa: E402
+
+
+class StopAfter(TrainerCallback):
+    """Stop cleanly after TRAIN_HOURS so saving and packaging always fit the 12 h session."""
+
+    def __init__(self, hours):
+        self.deadline = time.time() + hours * 3600
+
+    def on_step_end(self, args, state, control, **kwargs):
+        if time.time() > self.deadline:
+            stamp(f"time budget reached at step {state.global_step}; stopping")
+            control.should_training_stop = True
+        return control
+
+
+trainer.add_callback(StopAfter(TRAIN_HOURS))
 trainer.model_accepts_loss_kwargs = False  # let Trainer average over grad-accum steps
 trainer.train()
 for row in trainer.state.log_history:
     print(row)
+if val_ds:
+    stamp(f"final validation: {trainer.evaluate()}")
 
 ADAPTER = WORK / "adapter"
 ADAPTER.mkdir(parents=True, exist_ok=True)
@@ -292,8 +373,12 @@ torch.cuda.empty_cache()
 # %%
 LORA_DIR = WORK / "submission_lora"
 BASE_DIR = WORK / "submission_base"
-print(build_submission(SUBMISSION_SRC, LORA_DIR, model=MODEL, adapter_dir=ADAPTER).summary())
-print(build_submission(SUBMISSION_SRC, BASE_DIR, model=MODEL).summary())
+from gemma_swe.kaggle.submission import load_profile  # noqa: E402
+
+_profile = load_profile(REPO / "competition" / "profiles" / f"{PROFILE}.yaml")
+assert _profile["model"] == MODEL, (_profile["model"], MODEL)
+print(build_submission(SUBMISSION_SRC, LORA_DIR, profile=_profile, adapter_dir=ADAPTER).summary())
+print(build_submission(SUBMISSION_SRC, BASE_DIR, profile=_profile).summary())
 
 from swegemma.models import load_tasks as load_harness_tasks  # noqa: E402
 

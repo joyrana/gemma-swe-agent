@@ -21,7 +21,12 @@ from pathlib import Path
 ROOT = Path(__file__).resolve().parents[1]
 # A fixed post-1980 timestamp keeps the bundle reproducible and the unpacked files zippable.
 FIXED_MTIME = 1_767_225_600  # 2026-01-01T00:00:00Z
-INCLUDE = ("src/gemma_swe/__init__.py", "src/gemma_swe/kaggle", "competition/submission")
+INCLUDE = (
+    "src/gemma_swe/__init__.py",
+    "src/gemma_swe/kaggle",
+    "competition/submission",
+    "competition/profiles",
+)
 
 
 def bundle(notebook: str) -> bytes:
