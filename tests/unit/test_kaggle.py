@@ -520,8 +520,8 @@ def test_profiles_build_valid_submissions(tmp_path: Path) -> None:
     from gemma_swe.kaggle.submission import load_profile
 
     for name, model, calls in (
-        ("gemma-31b", "gemma-4-31b-it-qat-w4a16-ct", 40),
-        ("gemma-e4b", "gemma-4-e4b-it-qat-w4a16-ct", 50),
+        ("gemma-31b", "gemma-4-31b-it-qat-w4a16-ct", 30),
+        ("gemma-e4b", "gemma-4-e4b-it-qat-w4a16-ct", 45),
     ):
         prof = load_profile(REPO_ROOT / "competition" / "profiles" / f"{name}.yaml")
         rep = build_submission(SUBMISSION, tmp_path / name, profile=prof)
@@ -529,6 +529,19 @@ def test_profiles_build_valid_submissions(tmp_path: Path) -> None:
         sampling = (tmp_path / name / "configs" / "sampling.yaml").read_text()
         assert "include_thoughts: true" in sampling  # thinking summaries off cost ~12 points
         assert not rep.warnings, rep.warnings
+
+
+def test_worst_case_time_budget_must_fit_12h(tmp_path: Path) -> None:
+    import shutil
+
+    from gemma_swe.kaggle.submission import validate_submission
+
+    d = tmp_path / "sub"
+    shutil.copytree(SUBMISSION, d)
+    cfg = d / "eval_config.yaml"
+    cfg.write_text(cfg.read_text().replace("max_time_minutes: 4.5", "max_time_minutes: 8"))
+    with pytest.raises(SubmissionError, match="worst case"):
+        validate_submission(d)
 
 
 def test_render_instruction_matches_adk_placeholders() -> None:
