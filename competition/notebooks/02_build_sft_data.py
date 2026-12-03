@@ -1,67 +1,76 @@
 # %% [markdown]
-# # Gemma SWE Agent — synthesise tool-calling SFT data from reference patches
+# # Gemma SWE Agent — synthesise tool-calling SFT data from reference patches (CPU)
 #
-# **Accelerator:** none (CPU) · **Inputs:** the competition and the `gemma-swe-agent` source
-# dataset. Every training task's reference `patch` is replayed as an ideal trajectory with the
-# harness's own tools (grep → read_file → edit_file → py_compile/git status → submit_patch).
-# All observations are computed from the task's repository snapshot.
+# **Accelerator:** none · **Internet:** off · **Inputs:** the competition.
 #
-# Output: `/kaggle/working/sft/{train,validation}.jsonl` — save the notebook output as a dataset
+# Every training task's reference patch is replayed as the trajectory an ideal agent would take
+# with the harness's own tools (grep → read_file → edit_file → verify → submit_patch); every
+# observation is computed from the task's repository snapshot. Tasks are split with the same
+# deterministic hash split everywhere, so validation tasks are never trained on.
+#
+# **Output:** `<out_dir>/{train,validation}.jsonl` — save the notebook output as a dataset
 # (e.g. `gemma-swe-sft`) and attach it to `03_train_lora`.
+# Every `Config` field can be overridden with a `GEMMA_SWE_<FIELD>` environment variable.
 
 # %%
-import glob
-import json
+from __future__ import annotations
+
+import logging
 import sys
-from collections import Counter
+from dataclasses import dataclass
 from pathlib import Path
 
-SRC = next(
-    iter(
-        sorted(glob.glob("/tmp/gemma-swe-agent/src"))
-        + sorted(glob.glob("/kaggle/input/*/gemma-swe-agent*/src"))
-        + sorted(glob.glob("/kaggle/input/datasets/*/gemma-swe-agent*/src"))
-    ),
-    None,
-)
-assert SRC, "Attach the gemma-swe-agent source dataset (this repository)."
-REPO = Path(SRC).parent
-sys.path.insert(0, SRC)
+try:
+    import gemma_swe
+except ModuleNotFoundError:  # attached as a Kaggle dataset rather than unpacked by the bootstrap
+    sys.path.insert(0, str(next(Path("/kaggle/input").glob("**/gemma-swe-agent*/src"))))
+    import gemma_swe
 
-from gemma_swe.kaggle.submission import load_eval_config  # noqa: E402
-from gemma_swe.kaggle.synth import synthesize_all  # noqa: E402
-from gemma_swe.kaggle.tasks import Snapshot, holdout_split, load_tasks  # noqa: E402
+from gemma_swe.kaggle.notebook import config_from_env, describe, setup_logging, write_jsonl
+from gemma_swe.kaggle.pipeline import build_sft_records, snapshot_loader
+from gemma_swe.kaggle.submission import load_eval_config
+from gemma_swe.kaggle.tasks import holdout_split, load_tasks
 
-DATA = Path("/kaggle/input/competitions/gemma-4-developer-agent")
-SUBMISSION = REPO / "competition" / "submission"
-OUT = Path("/kaggle/working/sft")
-OUT.mkdir(parents=True, exist_ok=True)
+REPO = Path(gemma_swe.__file__).resolve().parents[2]
+log = logging.getLogger("gemma_swe.notebook")
+
+
+@dataclass(frozen=True)
+class Config:
+    competition_dir: Path = Path("/kaggle/input/competitions/gemma-4-developer-agent")
+    submission: Path = REPO / "competition" / "submission"
+    out_dir: Path = Path("/kaggle/working/sft")
+
+    def validate(self) -> None:
+        if not (self.submission / "prompts" / "system.md").is_file():
+            raise ValueError(f"no prompts/system.md under {self.submission}")
+
 
 # %%
-system = (SUBMISSION / "prompts" / "system.md").read_text()
-budget = load_eval_config(SUBMISSION)
-train, val = holdout_split(load_tasks(DATA / "tasks.jsonl"))
-print(f"train tasks: {len(train)}, validation tasks: {len(val)}")
+def main(config: Config) -> dict[str, int]:
+    """Write the SFT splits and return their sizes."""
+    log.info("configuration:\n%s", describe(config))
+    tasks_path = config.competition_dir / "tasks.jsonl"
+    train, val = holdout_split(load_tasks(tasks_path))
+    data = build_sft_records(
+        train,
+        val,
+        snapshot_loader(config.competition_dir / "snapshots"),
+        (config.submission / "prompts" / "system.md").read_text(encoding="utf-8"),
+        budget=load_eval_config(config.submission),
+    )
+    log.info(data.summary(len(train), len(val)))
+    sizes = {
+        "train": write_jsonl(config.out_dir / "train.jsonl", data.train),
+        "validation": write_jsonl(config.out_dir / "validation.jsonl", data.validation),
+    }
+    if not sizes["train"]:
+        raise RuntimeError("no training conversations were synthesised")
+    log.info("wrote %s to %s", sizes, config.out_dir)
+    return sizes
 
-
-def snapshot(task):
-    return Snapshot.from_tgz(DATA / "snapshots" / f"{task.instance_id}.tgz")
-
-
-reasons: Counter[str] = Counter()
-for split, tasks in (("train", train), ("validation", val)):
-    kept = 0
-    with (OUT / f"{split}.jsonl").open("w") as fh:
-        for task, conv, why in synthesize_all(tasks, snapshot, system, budget=budget):
-            if conv is None:
-                reasons[str(why).split(":")[-1].strip()] += 1
-                continue
-            kept += 1
-            fh.write(json.dumps(conv.to_record()) + "\n")
-    print(f"{split}: {kept}/{len(tasks)} conversations")
-print("skipped:", dict(reasons))
 
 # %%
-first = json.loads((OUT / "train.jsonl").read_text().splitlines()[0])
-for m in first["messages"][2:8]:
-    print(m["role"], json.dumps(m.get("tool_calls") or m["content"])[:300])
+if __name__ == "__main__":
+    setup_logging()
+    main(config_from_env(Config))
