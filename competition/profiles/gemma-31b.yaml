@@ -1,16 +1,17 @@
-# Main leaderboard. Settings measured on all 129 public tasks (discussion 746250) and used by
-# the public 0.22 notebook: thinking + thought summaries on (off = 17.8% vs ~39%), temperature
-# 0.4-1.0 > 0.2, 40 tool calls / 8 min fits the 12 h Kaggle run (~5.5 min/task average on L4).
+# Main leaderboard. Thinking + thought summaries on (discussion 746250: off = 17.8% vs ~39%),
+# temperature 0.4-1.0 > 0.2. Budget is sized for the WORST case: an earlier 8 min/task run hit
+# "Notebook Timeout" because 31B on L4 often uses its full cap. 130 tasks x 4.5 min = 9.75 h.
+# A 2048-token thinking budget keeps each 31B turn short enough for ~20+ tool calls in 4.5 min.
 model: gemma-4-31b-it-qat-w4a16-ct
 sampling:
   temperature: 1.0
   top_p: 0.95
-  max_output_tokens: 8192
+  max_output_tokens: 4096
   thinking_config:
-    thinking_budget: 4096
+    thinking_budget: 2048
     include_thoughts: true
 evaluation:
-  timeout_seconds: 240
-  max_tool_calls: 40
-  max_time_minutes: 8
-  max_turns: 80
+  timeout_seconds: 120
+  max_tool_calls: 30
+  max_time_minutes: 4.5
+  max_turns: 60

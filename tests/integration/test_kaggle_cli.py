@@ -100,5 +100,5 @@ def test_kaggle_synth_end_to_end(
     rec = json.loads(lines[0])
     system = rec["messages"][0]["content"]
     assert "clamp ignores bounds" in system and "{problem_description}" not in system
-    assert "Time allowance: 6.0 minutes" in rec["messages"][1]["content"]
+    assert "Time allowance: 4.5 minutes" in rec["messages"][1]["content"]
     assert "Code Intelligence" not in rec["messages"][1]["content"]  # graph tools not declared
