@@ -84,9 +84,9 @@ ignore = [
 python_version = "3.11"
 strict = true
 plugins = ["pydantic.mypy"]
-files = ["src/gemma_swe"]
+files = ["src/gemma_swe", "competition/notebooks"]
 
 [[tool.mypy.overrides]]
-module = ["torch", "torch.*", "transformers.*", "swegemma", "swegemma.*", "adk_submission", "adk_submission.*", "google.adk", "google.adk.*", "litellm", "litellm.*", "peft.*", "trl.*", "docker.*", "mlflow.*", "datasets", "datasets.*", "swebench.*", "matplotlib.*", "numpy.*"]
+module = ["torch", "torch.*", "transformers.*", "swegemma", "swegemma.*", "adk_submission", "adk_submission.*", "google.adk", "google.adk.*", "litellm", "litellm.*", "peft.*", "trl.*", "docker.*", "mlflow.*", "datasets", "datasets.*", "swebench.*", "matplotlib.*", "numpy.*", "safetensors", "safetensors.*"]
 ignore_missing_imports = true
 follow_imports = "skip"

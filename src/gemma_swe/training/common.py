@@ -16,6 +16,7 @@ from gemma_swe.config import Config, TrainingStage
 from gemma_swe.experiments.artifacts import ExperimentLayout, build_metadata, initialize_experiment
 from gemma_swe.experiments.registry import ExperimentRegistry
 from gemma_swe.experiments.schema import MetricsRecord, MetricValue
+from gemma_swe.kaggle.training import warmup_kwargs
 
 
 class TrainingUnavailable(Exception):
@@ -139,7 +140,6 @@ def common_args(config: Config, output_dir: Path) -> dict[str, Any]:
         "per_device_train_batch_size": o.per_device_batch_size,
         "per_device_eval_batch_size": o.per_device_batch_size,
         "gradient_accumulation_steps": o.gradient_accumulation_steps,
-        "warmup_ratio": o.warmup_ratio,
         "weight_decay": o.weight_decay,
         "bf16": gpu and o.precision == "bf16",
         "fp16": gpu and o.precision == "fp16",
@@ -150,6 +150,7 @@ def common_args(config: Config, output_dir: Path) -> dict[str, Any]:
         "seed": config.experiment.seed,
         "data_seed": config.experiment.seed,
         "report_to": ["mlflow"] if config.tracking.backend == "mlflow" else [],
+        **warmup_kwargs(o.warmup_ratio),
     }
     if o.max_steps:
         args["max_steps"] = o.max_steps

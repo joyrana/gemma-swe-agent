@@ -1,6 +1,6 @@
 .PHONY: help install install-train lint format typecheck test test-unit test-integration \
 	test-train validate-configs benchmarks smoke smoke-pipeline check clean \
-	kaggle-validate kaggle-package notebooks
+	kaggle-validate kaggle-package kaggle-bootstrap
 
 PY ?= python
 CLI ?= gemma-swe
@@ -14,14 +14,14 @@ help:
 	@echo "install            Install package with dev extras (CPU only, no torch)"
 	@echo "install-train      Install the ML stack (torch/transformers/peft/trl/datasets)"
 	@echo "lint / format      Ruff lint / autoformat"
-	@echo "typecheck          mypy --strict on src/"
+	@echo "typecheck          mypy --strict on src/ and the Kaggle notebooks"
 	@echo "test               All tests that need neither a GPU nor the ML stack"
 	@echo "test-train         Tiny-model SFT -> DPO -> GRPO smoke training (needs install-train)"
 	@echo "validate-configs   Resolve and validate every config + the ablation matrix"
 	@echo "smoke-pipeline     collect -> dataset -> evaluate -> ablate -> analyze (mock model)"
 	@echo "kaggle-validate    Check competition/submission against the Kaggle competition rules"
 	@echo "kaggle-package     Build build/submission.zip (MODEL=..., ADAPTER=path/to/lora)"
-	@echo "notebooks          Regenerate competition/notebooks/*.ipynb from the .py sources"
+	@echo "kaggle-bootstrap   Regenerate the pasteable Kaggle cells (competition/bootstrap_cell*.txt)"
 	@echo "check              lint + typecheck + test + validate-configs (run before every commit)"
 
 install:
@@ -31,12 +31,12 @@ install-train:
 	$(PY) -m pip install -e ".[dev,train,tracking,sandbox]"
 
 lint:
-	ruff check src tests benchmarks scripts
-	ruff format --check src tests benchmarks scripts
+	ruff check src tests benchmarks scripts competition/notebooks
+	ruff format --check src tests benchmarks scripts competition/notebooks
 
 format:
-	ruff format src tests benchmarks scripts
-	ruff check --fix src tests benchmarks scripts
+	ruff format src tests benchmarks scripts competition/notebooks
+	ruff check --fix src tests benchmarks scripts competition/notebooks
 
 typecheck:
 	mypy
@@ -85,11 +85,13 @@ kaggle-package:
 	$(CLI) kaggle package competition/submission --output build/submission.zip \
 		$(if $(MODEL),--model $(MODEL)) $(if $(ADAPTER),--adapter $(ADAPTER))
 
-notebooks:
-	$(PY) scripts/build_notebooks.py
+kaggle-bootstrap:
+	$(PY) scripts/build_kaggle_bootstrap.py --notebook 05_train_and_package.py \
+		--output competition/bootstrap_cell.txt
+	$(PY) scripts/build_kaggle_bootstrap.py --notebook 06_package.py \
+		--output competition/bootstrap_cell_package.txt
 
 check: lint typecheck test validate-configs benchmarks kaggle-validate
-	$(PY) scripts/build_notebooks.py --check
 
 clean:
 	rm -rf .pytest_cache .mypy_cache .ruff_cache build dist *.egg-info .workspaces
