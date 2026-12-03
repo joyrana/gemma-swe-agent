@@ -2,5 +2,5 @@ temperature: 0.6
 top_p: 0.95
 max_output_tokens: 8192
 thinking_config:
-  thinking_budget: 2048
+  thinking_budget: 512
   include_thoughts: true
