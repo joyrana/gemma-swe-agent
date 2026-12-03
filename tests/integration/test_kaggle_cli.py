@@ -98,5 +98,7 @@ def test_kaggle_synth_end_to_end(
     lines = (out / "train.jsonl").read_text().splitlines()
     assert len(lines) == 5
     rec = json.loads(lines[0])
-    assert rec["messages"][0]["content"] == (SUBMISSION / "prompts" / "system.md").read_text()
-    assert "Time allowance: 4.5 minutes" in rec["messages"][1]["content"]
+    system = rec["messages"][0]["content"]
+    assert "clamp ignores bounds" in system and "{problem_description}" not in system
+    assert "Time allowance: 6.0 minutes" in rec["messages"][1]["content"]
+    assert "Code Intelligence" not in rec["messages"][1]["content"]  # graph tools not declared
