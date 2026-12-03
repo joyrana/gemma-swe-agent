@@ -46,7 +46,8 @@ The repository's competition entry lives in [`competition/`](competition) and
   offline; `make kaggle-package` writes `build/submission.zip`.
 * **Post-training:** reference patches → snapshot-grounded tool-calling trajectories (SFT) →
   LoRA on the decompressed QAT weights → rejection sampling with the scorer's own execution reward
-  (expert iteration). Four Kaggle notebooks run each stage on L4 x4 with internet off.
+  (expert iteration). Six Kaggle notebooks (typed Python scripts over tested library code) run
+  each stage with internet off.
 
 | Notebook | Does |
 |---|---|
@@ -54,6 +55,8 @@ The repository's competition entry lives in [`competition/`](competition) and
 | [`02_build_sft_data`](competition/notebooks/02_build_sft_data.py) | synthesise SFT conversations from reference patches |
 | [`03_train_lora`](competition/notebooks/03_train_lora.py) | LoRA SFT with assistant-only loss |
 | [`04_rejection_sampling`](competition/notebooks/04_rejection_sampling.py) | execution-reward rollouts → `rft.jsonl` |
+| [`05_train_and_package`](competition/notebooks/05_train_and_package.py) | 02 → 03 → vLLM check → zips in one session |
+| [`06_package`](competition/notebooks/06_package.py) | one validated zip per model profile (CPU) |
 
 ## ✨ Why this project
 

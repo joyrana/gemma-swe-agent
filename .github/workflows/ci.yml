@@ -20,8 +20,8 @@ jobs:
       - uses: actions/setup-python@v5
         with: { python-version: "3.12" }
       - run: pip install -e ".[dev]"
-      - run: ruff check src tests benchmarks scripts
-      - run: ruff format --check src tests benchmarks scripts
+      - run: ruff check src tests benchmarks scripts competition/notebooks
+      - run: ruff format --check src tests benchmarks scripts competition/notebooks
 
   typecheck:
     runs-on: ubuntu-24.04
@@ -89,10 +89,9 @@ jobs:
           gemma-swe experiment validate "$dir"
           gemma-swe run --task benchmarks/unit/tasks.jsonl --task-id minicalc-mean \
             --config configs/smoke.yaml --output-dir "$RUNNER_TEMP/run"
-      - name: Kaggle submission is valid and notebooks are up to date
+      - name: Kaggle submission is valid and packages
         run: |
           gemma-swe kaggle validate competition/submission
           gemma-swe kaggle package competition/submission --output "$RUNNER_TEMP/submission.zip"
-          python scripts/build_notebooks.py --check
       - name: End-to-end smoke pipeline (collect → dataset → evaluate → ablate → paper preview)
         run: make smoke-pipeline OUT="$RUNNER_TEMP/pipeline"

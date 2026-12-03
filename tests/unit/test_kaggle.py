@@ -4,7 +4,6 @@ import io
 import json
 import re
 import subprocess
-import sys
 import zipfile
 from pathlib import Path
 from typing import Any
@@ -445,19 +444,6 @@ def test_edits_match_git_on_random_changes(tmp_path: Path, seed: int) -> None:
         assert "unique" in str(exc)
         return
     assert apply_edits(old, edits) == new
-
-
-def test_notebooks_are_built_and_compile() -> None:
-    import ast
-
-    script = REPO_ROOT / "scripts" / "build_notebooks.py"
-    assert subprocess.run([sys.executable, str(script), "--check"], check=False).returncode == 0
-    for nb in sorted((REPO_ROOT / "competition" / "notebooks").glob("*.ipynb")):
-        cells = json.loads(nb.read_text())["cells"]
-        code = [c for c in cells if c["cell_type"] == "code"]
-        assert code, nb.name
-        for c in code:
-            ast.parse("".join(c["source"]))  # no shell magics: Kaggle reruns must be pure Python
 
 
 def _as_plain_unified(git_patch: str) -> str:
