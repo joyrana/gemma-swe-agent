@@ -260,6 +260,20 @@ def load_lora_model(model_dir: Path, hp: LoraHyperparameters) -> Any:
 # --------------------------------------------------------------------------- training
 
 
+def warmup_kwargs(ratio: float) -> dict[str, float]:
+    """Warmup as a fraction of training, for whichever ``transformers`` is installed.
+
+    ``transformers`` 5 removed ``TrainingArguments.warmup_ratio``; its ``warmup_steps`` accepts a
+    float in ``[0, 1)`` as that fraction instead. Kaggle's image still ships 4.x.
+    """
+    import dataclasses
+
+    from transformers import TrainingArguments
+
+    fields = {f.name for f in dataclasses.fields(TrainingArguments)}
+    return {"warmup_ratio" if "warmup_ratio" in fields else "warmup_steps": ratio}
+
+
 def assistant_only_loss(model: Any, inputs: dict[str, Any]) -> tuple[Any, Any]:
     """Cross-entropy over assistant positions only; returns ``(loss, model_output)``.
 
@@ -341,7 +355,7 @@ def build_trainer(
         num_train_epochs=hp.epochs,
         learning_rate=hp.learning_rate,
         lr_scheduler_type="cosine",
-        warmup_ratio=hp.warmup_ratio,
+        **warmup_kwargs(hp.warmup_ratio),
         bf16=True,
         logging_steps=hp.logging_steps,
         eval_strategy="epoch" if val_ds else "no",

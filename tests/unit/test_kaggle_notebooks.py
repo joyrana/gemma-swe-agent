@@ -374,3 +374,21 @@ def test_notebooks_are_thin_typed_entry_points(path: Path) -> None:
 
 def test_no_generated_ipynb_files() -> None:
     assert not list(NOTEBOOKS.glob("*.ipynb")), ".py notebooks are the only source of truth"
+
+
+@pytest.mark.parametrize(("has_ratio", "key"), [(True, "warmup_ratio"), (False, "warmup_steps")])
+def test_warmup_kwargs_matches_installed_transformers(
+    monkeypatch: pytest.MonkeyPatch, has_ratio: bool, key: str
+) -> None:
+    """transformers 5 dropped ``warmup_ratio``; ``warmup_steps`` takes the fraction instead."""
+    import dataclasses
+    import types
+
+    from gemma_swe.kaggle.training import warmup_kwargs
+
+    fields = [("warmup_steps", float, 0.0)] + ([("warmup_ratio", float, 0.0)] if has_ratio else [])
+    args_cls = dataclasses.make_dataclass("TrainingArguments", fields)
+    monkeypatch.setitem(
+        sys.modules, "transformers", types.SimpleNamespace(TrainingArguments=args_cls)
+    )
+    assert warmup_kwargs(0.05) == {key: 0.05}
