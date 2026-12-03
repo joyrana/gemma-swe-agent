@@ -6,8 +6,10 @@
 #
 # Writes one validated zip per model profile:
 #
-# * `submission.zip` / `submission_31b.zip` — `gemma-4-31b-it-qat-w4a16-ct` (main leaderboard)
+# * `submission.zip` — a copy of the entry chosen with GEMMA_SWE_SUBMIT (default `31b`)
+# * `submission_31b.zip` — `gemma-4-31b-it-qat-w4a16-ct` (main leaderboard)
 # * `submission_e4b.zip` — `gemma-4-e4b-it-qat-w4a16-ct` without LoRA (small-model prize)
+# * `submission_e4b0.zip` — the same with zero thinking budget
 # * `submission_e4b_lora.zip` — E4B + the LoRA adapter from an attached training-notebook
 #   output (any `submission*.zip` under `/kaggle/input` that contains `adapters/`), repacked
 #   with the current prompt and the E4B profile's budgets
@@ -41,12 +43,12 @@ WORK = Path("/kaggle/working") if Path("/kaggle/working").is_dir() else Path("bu
 WORK.mkdir(parents=True, exist_ok=True)
 
 # %%
-for name in ("gemma-31b", "gemma-e4b"):
+for name in ("gemma-31b", "gemma-e4b", "gemma-e4b0"):
     profile = load_profile(REPO / "competition" / "profiles" / f"{name}.yaml")
     staged = WORK / f"agent_{name}"
     report = build_submission(REPO / "competition" / "submission", staged, profile=profile)
     print(report.summary())
-    zip_path = package_submission(staged, WORK / f"submission_{name.split('-')[1]}.zip")
+    zip_path = package_submission(staged, WORK / f"submission_{name.removeprefix('gemma-')}.zip")
     shutil.rmtree(staged)
     digest = hashlib.sha256(zip_path.read_bytes()).hexdigest()[:12]
     print(f"wrote {zip_path} ({zip_path.stat().st_size} bytes, sha256 {digest})\n")
@@ -83,5 +85,11 @@ if lora_zips:
     digest = hashlib.sha256(zip_path.read_bytes()).hexdigest()[:12]
     print(f"wrote {zip_path} from {src_zip} ({zip_path.stat().st_size} bytes, sha256 {digest})")
 
-shutil.copy(WORK / "submission_31b.zip", WORK / "submission.zip")
+# Kaggle's submit form only offers `submission.zip`, so copy the chosen entry there.
+# Pick it by prefixing the bootstrap cell with: import os; os.environ["GEMMA_SWE_SUBMIT"] = "e4b";
+SUBMIT = os.environ.get("GEMMA_SWE_SUBMIT", "31b")
+chosen = WORK / f"submission_{SUBMIT}.zip"
+assert chosen.is_file(), f"no {chosen.name}; choose one of {sorted(p.name for p in WORK.glob('*.zip'))}"
+shutil.copy(chosen, WORK / "submission.zip")
+print(f"submission.zip = {chosen.name}")
 print(sorted(p.name for p in WORK.glob("*.zip")))

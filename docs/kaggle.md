@@ -21,7 +21,26 @@ $10k small-model prize requires an E2B/E4B pick among the two finals).
 | 2026-11-21 | E4B, prompt only (first prompt, analyzer, graph tools) | 0.05 | baseline |
 | 2026-11-24 | E4B + LoRA (107 synthetic trajectories, 2 epochs) | 0.05 | eval loss 0.293 → 0.268; scored after >24 h in the queue; no gain over prompt only |
 | 2026-11-26 | 31B, best-practice prompt, 8 min / 40 calls, thinking 4096 | **Notebook Timeout** | worst case 130 × 8 min ≈ 17 h > 12 h; 31B on L4 uses its full cap. Budgets now 4.5 min (≈ 9.75 h worst case) and the validator rejects any worst case > 10 h |
-| 2026-11-27 | 31B, same prompt, 4.5 min / 30 calls, thinking 2048 | pending | package notebook v3 also builds `submission_e4b_lora.zip` (LoRA v3 repacked at 4.5 min) — next in line |
+| 2026-11-27 | 31B, same prompt, 4.5 min / 30 calls, thinking 2048 | **0.15** | package notebook v3 also builds `submission_e4b_lora.zip` (LoRA v3 repacked at 4.5 min) — superseded for the small-model entry by the base-model config below |
+| 2026-12-01 | 31B re-run (second draw of the 0.15 zip) | 0.12 | same zip: 0.15 then 0.12, i.e. ±2 tasks of draw noise. Final picks: 31B 0.15 + E4B zero-think 0.05 |
+| 2026-11-30 | E4B base model, zero thinking, same prompt and budgets | 0.05 | package notebook v6 (`GEMMA_SWE_SUBMIT=e4b0`) |
+| 2026-11-29 | E4B base model, thinking 512, edit-recovery prompt, 4.5 min / 45 calls | 0.03 | package notebook v5 (`GEMMA_SWE_SUBMIT=e4b`) — submit as soon as the 31B entry scores |
+
+### Small-model plan (2026-11-27)
+
+Community measurements changed the E4B strategy:
+
+* Discussion 760014 (1,800+ E4B trials, 114 tasks): organizer zero-think baseline 16/114 beats
+  think=4096 (10/114); budgets 768-1024 tie with zero-think; LoRA SFT/DPO from a 31B teacher lost
+  to the base model; turning thought output off broke tool-call JSON; capping output at 2,560
+  doubled truncated edits.
+* Discussion 761941: E4B reaches the right file in ~70% of tasks but ~40% of `edit_file` calls
+  fail on a non-matching `old_string`; one LB draw varies by about ±3 tasks.
+
+So the E4B entry is now the base model (no LoRA), thinking 512 with summaries, 8,192 output
+tokens, and a prompt that re-reads before retrying a failed edit, falls back to a Python
+`str.replace` after two failures, and does not trust old tests on behaviour-change issues.
+Remaining slots go to repeated draws of the best E4B config rather than new variants.
 
 Public reference points (2026-11-24): main leaderboard top 0.24 (many ties; the public split
 has 58 tasks, so 0.24 = 14 solved); small-model leaderboard top 0.12.
