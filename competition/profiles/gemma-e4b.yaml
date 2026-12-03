@@ -1,15 +1,19 @@
-# Small-model prize (E2B/E4B only). E4B decodes several times faster than 31B, so it gets more
-# tool calls in a similar wall-clock cap; a lower temperature keeps the small model on track.
+# Small-model prize (E2B/E4B only), base model, no LoRA. Community measurements (discussion 760014,
+# 1,800+ E4B trials): organizer zero-think baseline 16/114 vs think=4096 10/114; budgets 768-1024
+# within noise of zero-think; LoRA SFT lost to the base model. Disabling thought output entirely
+# broke tool-call JSON, and capping output below ~4096 truncated edits, so: tiny thinking budget,
+# summaries on, a generous output cap. Temperature 0.0 repeated failed edits (discussion 761941).
+# Worst case 130 tasks x 4.5 min = 9.75 h, inside Kaggle's 12 h run.
 model: gemma-4-e4b-it-qat-w4a16-ct
 sampling:
   temperature: 0.6
   top_p: 0.95
   max_output_tokens: 8192
   thinking_config:
-    thinking_budget: 2048
+    thinking_budget: 512
     include_thoughts: true
 evaluation:
-  timeout_seconds: 240
-  max_tool_calls: 50
-  max_time_minutes: 6
-  max_turns: 90
+  timeout_seconds: 120
+  max_tool_calls: 45
+  max_time_minutes: 4.5
+  max_turns: 80
