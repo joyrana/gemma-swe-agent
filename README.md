@@ -8,6 +8,9 @@
 
 <br/>
 
+**Can post-training and execution-guided RL turn Gemma 4 into a repository-level coding agent?**<br/>
+A sandboxed agent, SWE-bench-style evaluation and SFT → DPO → GRPO pipelines in one tested repo. The whole pipeline smoke-tests on a laptop CPU.
+
 [![CI](https://github.com/joyrana/gemma-swe-agent/actions/workflows/ci.yml/badge.svg)](https://github.com/joyrana/gemma-swe-agent/actions/workflows/ci.yml)
 [![Python](https://img.shields.io/badge/python-3.11%20%7C%203.12%20%7C%203.13-2a78d6?logo=python&logoColor=white)](pyproject.toml)
 [![License: MIT](https://img.shields.io/badge/license-MIT-2a78d6)](LICENSE)
@@ -457,10 +460,15 @@ Small, reviewed commits; `make check` before every commit; research rules in
 experiment, never tune on the test split, report failed runs too. Security issues:
 [`SECURITY.md`](SECURITY.md).
 
+If this project is useful to you, a ⭐ star helps other people find it.
+
 ## 📖 Citation
+
+GitHub's **Cite this repository** button reads [`CITATION.cff`](CITATION.cff).
 
 ```bibtex
 @misc{gemma_swe_agent_2026,
+  author       = {Rana, Joy},
   title        = {Gemma SWE Agent: Post-Training and Execution-Guided RL for Repository-Level Software Engineering},
   year         = {2026},
   note         = {Research preview},
